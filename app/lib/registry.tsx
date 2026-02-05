@@ -1,11 +1,5 @@
 import type { ComponentRegistry } from "@json-render/react";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -103,15 +97,15 @@ function BoundSelect({
 
 export const registry: ComponentRegistry = {
   Card: ({ element, children }) => (
-    <Card>
-      <CardHeader>
-        <CardTitle>{element.props.title}</CardTitle>
+    <div className="space-y-3">
+      <div>
+        <h3 className="text-lg font-semibold">{element.props.title}</h3>
         {element.props.description && (
-          <CardDescription>{element.props.description}</CardDescription>
+          <p className="text-sm text-muted-foreground">{element.props.description}</p>
         )}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
+      </div>
+      <div className="space-y-2">{children}</div>
+    </div>
   ),
 
   Button: ({ element, onAction }) => (
@@ -231,26 +225,24 @@ export const registry: ComponentRegistry = {
   Stat: ({ element }) => {
     const { label, value, description, trend } = element.props;
     return (
-      <Card>
-        <CardContent className="p-4">
-          <p className="text-sm text-muted-foreground">{label}</p>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="text-2xl font-bold">{value}</span>
-            {trend === "up" && (
-              <TrendingUpIcon className="size-4 text-green-500" />
-            )}
-            {trend === "down" && (
-              <TrendingDownIcon className="size-4 text-red-500" />
-            )}
-            {trend === "flat" && (
-              <MinusIcon className="size-4 text-muted-foreground" />
-            )}
-          </div>
-          {description && (
-            <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      <div className="py-2">
+        <p className="text-sm text-muted-foreground">{label}</p>
+        <div className="mt-1 flex items-center gap-2">
+          <span className="text-2xl font-bold">{value}</span>
+          {trend === "up" && (
+            <TrendingUpIcon className="size-4 text-green-500" />
           )}
-        </CardContent>
-      </Card>
+          {trend === "down" && (
+            <TrendingDownIcon className="size-4 text-red-500" />
+          )}
+          {trend === "flat" && (
+            <MinusIcon className="size-4 text-muted-foreground" />
+          )}
+        </div>
+        {description && (
+          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+        )}
+      </div>
     );
   },
 };

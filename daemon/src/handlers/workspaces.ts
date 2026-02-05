@@ -91,7 +91,8 @@ export function registerWorkspaceHandlers(router: Router): void {
       }
 
       // Already connected — return ok
-      if (workspace.connected) {
+      const existingSession = ctx.sessionManager.get(id);
+      if (workspace.connected && existingSession?.alive) {
         return { ok: true };
       }
 

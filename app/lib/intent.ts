@@ -3,7 +3,7 @@
  *
  * Scans the user query for system-related keywords and returns
  * which data categories are relevant. Used by generate-ui.ts
- * to decide whether to fetch live system data before prompting.
+ * to tag prompt context; system data is always fetched.
  */
 
 export type Category =
@@ -12,6 +12,7 @@ export type Category =
   | "memory"
   | "disk"
   | "network"
+  | "hardware"
   | "docker"
   | "processes"
   | "alerts";
@@ -41,6 +42,14 @@ const KEYWORD_MAP: Record<string, Category> = {
   ethernet: "network",
   throughput: "network",
   bandwidth: "network",
+
+  hardware: "hardware",
+  gpu: "hardware",
+  battery: "hardware",
+  display: "hardware",
+  usb: "hardware",
+  bluetooth: "hardware",
+  printer: "hardware",
 
   docker: "docker",
   container: "docker",

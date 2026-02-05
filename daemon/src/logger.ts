@@ -13,7 +13,7 @@ const truthy = new Set(["1", "true", "yes", "on"]);
 function isVerboseEnabled(): boolean {
   if (verboseOverride !== null) return verboseOverride;
   const raw = process.env.CODEX_MONITOR_DAEMON_VERBOSE;
-  if (!raw) return false;
+  if (!raw) return true;
   return truthy.has(raw.toLowerCase());
 }
 

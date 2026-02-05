@@ -23,12 +23,12 @@ export default async function alertsCheck(
 
   const statuses = alertEngine.check();
 
-  if (statuses.length === 0) {
-    return "No alert rules configured.";
-  }
-
   if (args.format === "raw") {
     return JSON.stringify({ statuses });
+  }
+
+  if (statuses.length === 0) {
+    return "No alert rules configured.";
   }
 
   const lines = statuses.map((s: AlertStatus) => {

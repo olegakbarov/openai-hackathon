@@ -26,6 +26,12 @@ export class CodexClient {
   private pending = new Map<number, PendingCall>();
   private handlers: NotificationHandler[] = [];
   private buffer = "";
+  private _connected = false;
+
+  /** True while the TCP socket is open and connected. */
+  get connected(): boolean {
+    return this._connected;
+  }
 
   /**
    * Open a TCP connection and optionally authenticate.
@@ -36,7 +42,7 @@ export class CodexClient {
       this.socket = socket;
 
       socket.setEncoding("utf-8");
-      logInfo("codex-client", "connecting", { host, port });
+      logInfo("codex-client", "connecting", { host, port, hasToken: Boolean(token) });
 
       socket.on("data", (chunk: string) => {
         logDebug("codex-client", "received data chunk", {
@@ -48,6 +54,7 @@ export class CodexClient {
 
       socket.on("error", (err: Error) => {
         logError("codex-client", "socket error", { message: err.message });
+        this._connected = false;
         // Reject all pending calls
         for (const [, p] of this.pending) {
           p.reject(err);
@@ -57,7 +64,8 @@ export class CodexClient {
       });
 
       socket.on("close", () => {
-        logWarn("codex-client", "socket closed");
+        logWarn("codex-client", "socket closed", { pending: this.pending.size });
+        this._connected = false;
         const err = new Error("remote backend disconnected");
         for (const [, p] of this.pending) {
           p.reject(err);
@@ -68,9 +76,11 @@ export class CodexClient {
 
       socket.connect(port, host, async () => {
         try {
+          this._connected = true;
           if (token) {
             logDebug("codex-client", "auth request");
             await this.call("auth", { token });
+            logInfo("codex-client", "auth ok");
           }
           logInfo("codex-client", "connected");
           resolve();
@@ -96,7 +106,11 @@ export class CodexClient {
       const id = this.nextId++;
       this.pending.set(id, { resolve, reject });
       const msg = JSON.stringify({ id, method, params }) + "\n";
-      logDebug("codex-client", "call -> daemon", { id, method });
+      logDebug("codex-client", "call -> daemon", {
+        id,
+        method,
+        payloadBytes: msg.length,
+      });
       this.socket.write(msg);
     });
   }
@@ -132,7 +146,12 @@ export class CodexClient {
     workspaceId: string,
     threadId: string,
     text: string,
-    options?: { accessMode?: string; model?: string }
+    options?: {
+      accessMode?: string;
+      model?: string;
+      /** Structured output format passed through to the OpenAI Responses API. */
+      responseFormat?: Record<string, unknown>;
+    }
   ): Promise<unknown> {
     return this.call("send_user_message", {
       workspaceId,
@@ -148,6 +167,7 @@ export class CodexClient {
   close(): void {
     if (this.socket) {
       logInfo("codex-client", "closing socket");
+      this._connected = false;
       this.socket.destroy();
       this.socket = null;
     }
@@ -168,7 +188,9 @@ export class CodexClient {
       try {
         msg = JSON.parse(trimmed);
       } catch {
-        logWarn("codex-client", "invalid json from daemon");
+        logWarn("codex-client", "invalid json from daemon", {
+          preview: trimmed.slice(0, 200),
+        });
         continue; // Ignore parse errors, same as daemon behaviour
       }
 
@@ -194,7 +216,14 @@ export class CodexClient {
 
       // Server notification
       if (typeof msg.method === "string") {
-        logDebug("codex-client", "notification", { method: msg.method });
+        const paramsKeys =
+          msg.params && typeof msg.params === "object"
+            ? Object.keys(msg.params as Record<string, unknown>)
+            : [];
+        logDebug("codex-client", "notification", {
+          method: msg.method,
+          paramsKeys,
+        });
         const notification: Notification = {
           method: msg.method,
           params: msg.params,

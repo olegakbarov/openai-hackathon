@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vinxi dev",
+    "dev": "CODEX_WEB_VERBOSE=1 CODEX_WEB_LOG_FILE=$PWD/.logs/web-ui.log vinxi dev",
     "build": "vinxi build",
-    "start": "vinxi start",
-    "daemon": "npm --prefix daemon run dev:watch -- --insecure-no-auth"
+    "start": "CODEX_WEB_VERBOSE=1 CODEX_WEB_LOG_FILE=$PWD/.logs/web-ui.log vinxi start",
+    "daemon": "CODEX_MONITOR_DAEMON_VERBOSE=1 CODEX_MONITOR_DAEMON_LOG_FILE=$PWD/.logs/daemon.log npm --prefix daemon run dev:watch -- --insecure-no-auth",
+    "mcp": "MCP_LOG_FILE=$PWD/.logs/mcp-system-info.log npm --prefix mcp/system-info run dev"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -1,7 +1,7 @@
 import type { Socket } from "node:net";
 import type { IEventBus, AppServerEvent, HandlerContext } from "./types.js";
 import type { Router } from "./router.js";
-import { logDebug } from "./logger.js";
+import { logDebug, logInfo, logWarn } from "./logger.js";
 
 type ConnectionState = "unauthenticated" | "authenticated" | "closed";
 
@@ -177,7 +177,7 @@ export class ClientConnection {
     }
 
     if (clientToken !== this.token) {
-      logDebug("conn", "auth failed", { connId: this.connId, id });
+      logWarn("conn", "auth failed", { connId: this.connId, id });
       this.sendError(id, "invalid token");
       return;
     }
@@ -208,7 +208,7 @@ export class ClientConnection {
       .catch((err: unknown) => {
         const message =
           err instanceof Error ? err.message : "internal error";
-        logDebug("conn", "dispatch error", {
+        logWarn("conn", "dispatch error", {
           connId: this.connId,
           id,
           method,
@@ -223,14 +223,14 @@ export class ClientConnection {
   private transitionToAuthenticated(): void {
     if (this.state === "authenticated") return;
     this.state = "authenticated";
-    logDebug("conn", "state -> authenticated", { connId: this.connId });
+    logInfo("conn", "state -> authenticated", { connId: this.connId });
     this.subscribeToEvents();
   }
 
   private transitionToClosed(): void {
     if (this.state === "closed") return;
     this.state = "closed";
-    logDebug("conn", "state -> closed", { connId: this.connId });
+    logInfo("conn", "state -> closed", { connId: this.connId });
     this.writeQueue.length = 0;
     if (this.eventUnsubscribe) {
       this.eventUnsubscribe();

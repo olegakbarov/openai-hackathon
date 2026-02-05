@@ -1,6 +1,6 @@
 import * as net from "node:net";
 import { ClientConnection } from "./connection.js";
-import { logDebug } from "./logger.js";
+import { logInfo } from "./logger.js";
 import type { Router } from "./router.js";
 import type {
   IEventBus,
@@ -90,7 +90,7 @@ export class DaemonServer {
   // ── Private ──
 
   private onConnection(socket: net.Socket): void {
-    logDebug("server", "client connected", {
+    logInfo("server", "client connected", {
       remoteAddress: socket.remoteAddress ?? null,
       remotePort: socket.remotePort ?? null,
     });
@@ -106,7 +106,7 @@ export class DaemonServer {
 
     // Remove from the set when the socket closes
     const cleanup = (): void => {
-      logDebug("server", "client disconnected", {
+      logInfo("server", "client disconnected", {
         remoteAddress: socket.remoteAddress ?? null,
         remotePort: socket.remotePort ?? null,
       });

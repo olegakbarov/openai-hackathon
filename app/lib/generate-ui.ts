@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { CodexClient } from "./codex-client";
 import { catalogPrompt } from "./catalog";
-import { detectIntent } from "./intent";
+import { detectIntent, type Category } from "./intent";
 import { fetchSystemContext, type SystemContext } from "./mcp-client";
 import { logDebug, logError, logInfo, logWarn } from "./server-logger";
 
@@ -30,6 +30,17 @@ const CODEX_HOST = process.env.CODEX_DAEMON_HOST ?? "127.0.0.1";
 const CODEX_PORT = Number(process.env.CODEX_DAEMON_PORT ?? "4732");
 const CODEX_TOKEN = process.env.CODEX_DAEMON_TOKEN;
 const CODEX_WORKSPACE_PATH = process.env.CODEX_WORKSPACE_PATH ?? process.cwd();
+const DEFAULT_CATEGORIES: Category[] = [
+  "overview",
+  "cpu",
+  "memory",
+  "disk",
+  "network",
+  "hardware",
+  "docker",
+  "processes",
+  "alerts",
+];
 
 /** Cached workspace ID — resolved once on first request. */
 let _cachedWorkspaceId: string | null = null;
@@ -89,6 +100,89 @@ async function resolveWorkspaceId(client: CodexClient): Promise<string> {
 }
 
 // ---------------------------------------------------------------------------
+// JSON Schema for structured output — guarantees Codex produces valid Spec
+// ---------------------------------------------------------------------------
+
+/**
+ * JSON Schema for the flat Spec format that @json-render expects.
+ *
+ * Passed to the OpenAI Responses API via text.format to enforce output shape.
+ * Using strict: false because `props` is a dynamic object whose keys vary
+ * per component type (Stat has "label"/"value", Progress has "value"/"max"/etc).
+ */
+const SPEC_JSON_SCHEMA = {
+  type: "json_schema" as const,
+  name: "ui_spec",
+  strict: false,
+  schema: {
+    type: "object",
+    properties: {
+      root: {
+        type: "string",
+        description: "Key of the top-level element",
+      },
+      elements: {
+        type: "object",
+        description: "Flat map of all UI elements, keyed by unique string key",
+        additionalProperties: {
+          type: "object",
+          properties: {
+            key: { type: "string", description: "Same as the map key" },
+            type: {
+              type: "string",
+              description:
+                "Component name: Card, Stat, Progress, Table, Badge, Alert, Tabs, Button, Input, Label, Select, Separator",
+            },
+            props: {
+              type: "object",
+              description: "Component-specific props (varies by type)",
+            },
+            children: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Keys of child elements (string references, NOT nested objects)",
+            },
+            parentKey: {
+              type: "string",
+              description:
+                "Key of the parent element, empty string for root",
+            },
+          },
+          required: ["key", "type", "props"],
+        },
+      },
+    },
+    required: ["root", "elements"],
+  },
+};
+
+/**
+ * Short format reminder included in the prompt. Since the JSON Schema handles
+ * structural enforcement, this focuses on content guidance and a quick example.
+ */
+const SPEC_FORMAT = [
+  "=== OUTPUT FORMAT ===",
+  "Respond with a SINGLE JSON object (no markdown fences, no extra text).",
+  "The JSON schema is enforced — output must have { root, elements }.",
+  "",
+  "Quick example:",
+  '{',
+  '  "root": "main-card",',
+  '  "elements": {',
+  '    "main-card": { "key": "main-card", "type": "Card", "props": { "title": "Status" }, "children": ["cpu-stat"], "parentKey": "" },',
+  '    "cpu-stat": { "key": "cpu-stat", "type": "Stat", "props": { "label": "CPU", "value": "42%" }, "children": [], "parentKey": "main-card" }',
+  "  }",
+  "}",
+  "",
+  "KEY RULES:",
+  "- elements is a FLAT map — every element is a top-level entry, NOT nested",
+  "- children contains STRING keys referencing other elements",
+  "- Use descriptive keys: \"cpu-stat\", \"mem-progress\", \"disk-table\"",
+  "=== END FORMAT ===",
+].join("\n");
+
+// ---------------------------------------------------------------------------
 // System instructions — two paths depending on intent
 // ---------------------------------------------------------------------------
 
@@ -100,9 +194,10 @@ function buildDataDrivenInstruction(
   ctx: SystemContext,
   categories: string[]
 ): string {
-  const dataBlock = JSON.stringify(ctx, null, 2).slice(0, 8000);
-  const hasData =
-    ctx.overview !== null || ctx.alerts !== null || ctx.topProcesses !== null;
+  const dataBlock = JSON.stringify(ctx, null, 2).slice(0, 20000);
+  const hasData = Object.entries(ctx).some(
+    ([key, value]) => key !== "fetchedAt" && value !== null
+  );
 
   const dataNote = hasData
     ? "Below is LIVE system data fetched moments ago. Use these real values in the dashboard."
@@ -121,9 +216,20 @@ function buildDataDrivenInstruction(
     "- Card: group related metrics into sections",
     "- Tabs: organize multiple metric categories",
     "",
+    "DETAIL GUIDANCE:",
+    "- Use concrete numbers and units (e.g. \"3.2 GHz\", \"12.4 GB\", \"42%\", \"120 MB/s\")",
+    "- Include CPU model/core counts if available",
+    "- Show disk mounts with sizes/usage and I/O stats if present",
+    "- Include network interfaces, IPs, and throughput if present",
+    "- Include top processes with PID/CPU/MEM when available",
+    "- If Docker data exists, show running containers and resource usage",
+    "- If hardware data exists, show GPU/display/battery details",
+    "",
     "RESPONSE FORMAT:",
-    "Respond ONLY with a valid JSON object matching the Spec schema below.",
-    "Do NOT include any explanation or markdown fences — just raw JSON.",
+    "Respond ONLY with a single JSON object matching the schema.",
+    "No markdown fences, no explanation — just the JSON.",
+    "",
+    SPEC_FORMAT,
     "",
     `Requested categories: ${categories.join(", ")}`,
     "",
@@ -142,8 +248,10 @@ const STATIC_INSTRUCTION = [
   "You are a UI generator. The user describes an interface and you build it.",
   "",
   "RESPONSE FORMAT:",
-  "Respond ONLY with a valid JSON object matching the Spec schema below.",
-  "Do NOT include any explanation or markdown fences — just raw JSON.",
+  "Respond ONLY with a single JSON object matching the schema.",
+  "No markdown fences, no explanation — just the JSON.",
+  "",
+  SPEC_FORMAT,
   "",
   "Use these components to build the interface:",
   "- Card: group related content with a title",
@@ -310,12 +418,13 @@ export const generateUI = createServerFn({ method: "POST" })
         });
 
         if (method === "codex/parseError") {
-          const p = inner.params as { error?: string };
+          const p = inner.params as { error?: string; raw?: string };
           turnError = p?.error ?? "codex parse error";
           logWarn("generate-ui", "codex parse error", {
             requestId,
             workspaceId: params.workspace_id ?? null,
             error: turnError,
+            rawPreview: p?.raw ? p.raw.slice(0, 200) : null,
           });
           turnDone = true;
           return;
@@ -328,6 +437,14 @@ export const generateUI = createServerFn({ method: "POST" })
           });
           turnDone = true;
           return;
+        }
+        if (method === "codex/stderr") {
+          const p = inner.params as { message?: string };
+          logWarn("generate-ui", "codex stderr", {
+            requestId,
+            workspaceId: params.workspace_id ?? null,
+            message: p?.message ? p.message.slice(0, 500) : null,
+          });
         }
 
         // Accumulate model text output
@@ -397,27 +514,24 @@ export const generateUI = createServerFn({ method: "POST" })
 
       // Detect intent and build instruction accordingly
       const intent = detectIntent(data.query);
+      const categories =
+        intent.categories.length > 0 ? intent.categories : DEFAULT_CATEGORIES;
       logDebug("generate-ui", "intent detected", {
         requestId,
-        needsSystemData: intent.needsSystemData,
-        categories: intent.categories,
+        alwaysFetchSystemData: true,
+        categories,
       });
-      let systemInstruction: string;
-      if (intent.needsSystemData) {
-        toolsCalled.push("mcp.fetch");
-        const fetchStartedAt = Date.now();
-        const ctx = await fetchSystemContext();
-        logInfo("generate-ui", "system context fetched", {
-          requestId,
-          durationMs: Date.now() - fetchStartedAt,
-          hasOverview: ctx.overview !== null,
-          hasAlerts: ctx.alerts !== null,
-          hasTopProcesses: ctx.topProcesses !== null,
-        });
-        systemInstruction = buildDataDrivenInstruction(ctx, intent.categories);
-      } else {
-        systemInstruction = STATIC_INSTRUCTION;
-      }
+      toolsCalled.push("mcp.fetch");
+      const fetchStartedAt = Date.now();
+      const ctx = await fetchSystemContext();
+      logInfo("generate-ui", "system context fetched", {
+        requestId,
+        durationMs: Date.now() - fetchStartedAt,
+        hasOverview: ctx.overview !== null,
+        hasAlerts: ctx.alerts !== null,
+        hasTopProcesses: ctx.topProcesses !== null,
+      });
+      const systemInstruction = buildDataDrivenInstruction(ctx, categories);
 
       // Send the user message (the system instruction + query)
       const message = `${systemInstruction}\n\n---\nUser request: ${data.query}`;
@@ -438,6 +552,7 @@ export const generateUI = createServerFn({ method: "POST" })
           client.sendMessage(workspaceId, threadId, message, {
             accessMode: "full-access",
             ...(data.model ? { model: data.model } : {}),
+            responseFormat: SPEC_JSON_SCHEMA,
           }),
           10_000,
           "Codex did not acknowledge turn/start"
@@ -459,14 +574,63 @@ export const generateUI = createServerFn({ method: "POST" })
         });
       }
 
-      // Wait for the turn to complete (poll with timeout)
+      // Wait for the turn to complete (poll with timeout).
+      //
+      // Three completion strategies:
+      //  1. Terminal event received → wait a short grace period for late deltas
+      //  2. Socket disconnected → bail immediately (no more events coming)
+      //  3. Events flowing but no text for 30s → give up early
       const deadline = Date.now() + 120_000; // 2 minutes
-      while (!turnDone && Date.now() < deadline) {
+      let turnCompletedAt: number | null = null;
+      const GRACE_MS = 1_500; // grace period after terminal event for late deltas
+      const NO_TEXT_TIMEOUT_MS = 30_000; // bail if events but no text for this long
+
+      while (Date.now() < deadline) {
         const now = Date.now();
+
+        // Strategy 1: terminal event + grace period elapsed
+        if (turnDone) {
+          if (!turnCompletedAt) turnCompletedAt = now;
+          if (now - turnCompletedAt > GRACE_MS) break;
+        }
+
+        // Strategy 2: socket gone — no more events will arrive
+        if (!client.connected && !turnDone) {
+          logWarn("generate-ui", "socket disconnected during turn", {
+            requestId,
+            receivedText,
+            lastEventMethod,
+          });
+          if (receivedText) break;
+          if (now - lastActivityAt > 5_000) {
+            turnError = turnError ?? "daemon connection lost before response";
+            break;
+          }
+        }
+
+        // Strategy 3: text received, idle for 3s
         if (receivedText && now - lastActivityAt > 3_000) {
           turnDone = true;
           break;
         }
+
+        // Strategy 4: events flowing but no text for 30s
+        if (
+          lastEventMethod &&
+          !receivedText &&
+          now - sendAttemptAt > NO_TEXT_TIMEOUT_MS
+        ) {
+          logWarn("generate-ui", "events received but no text", {
+            requestId,
+            lastEventMethod,
+            durationMs: now - sendAttemptAt,
+          });
+          turnError = turnError ?? `No text received after ${NO_TEXT_TIMEOUT_MS / 1000}s (last event: ${lastEventMethod})`;
+          turnDone = true;
+          break;
+        }
+
+        // Strategy 5: send failed, no activity — bail after 15s
         if (
           sendError &&
           !receivedText &&
@@ -477,17 +641,46 @@ export const generateUI = createServerFn({ method: "POST" })
           turnDone = true;
           break;
         }
+
         await new Promise((r) => setTimeout(r, 200));
       }
 
       unsubscribe();
 
-      // Prefer the authoritative complete text; fall back to streaming deltas
-      const resolvedText = completeText ?? streamingText;
-      debugLog(`RESOLVED: resolvedLen=${resolvedText.length} streamLen=${streamingText.length} hasComplete=${completeText !== null} receivedText=${receivedText} turnDone=${turnDone} turnError=${turnError}`);
-      debugLog(`resolvedText first 300: ${resolvedText.slice(0, 300)}`);
+      // Prefer the authoritative complete text; fall back to streaming deltas.
+      // Note: completeText is assigned inside the onNotification callback so
+      // TS narrows it to `never` — cast to undo the narrowing.
+      const finalComplete = completeText as string | null;
+      const resolvedText = finalComplete ?? streamingText;
+      logDebug("generate-ui", "turn text resolved", {
+        requestId,
+        workspaceId,
+        threadId,
+        resolvedLength: resolvedText.length,
+        completeLength: finalComplete?.length ?? null,
+        streamingLength: streamingText.length,
+        receivedText,
+        turnDone,
+        turnError,
+      });
+      logDebug("generate-ui", "resolved text preview", {
+        requestId,
+        workspaceId,
+        threadId,
+        preview: resolvedText.slice(0, 300),
+      });
 
       if (!turnDone) {
+        logWarn("generate-ui", "turn timed out", {
+          requestId,
+          workspaceId,
+          threadId,
+          lastEventMethod,
+          lastActivityAgeMs: Date.now() - lastActivityAt,
+          receivedText,
+          sendError,
+          durationMs: Date.now() - startTime,
+        });
         return {
           specJson: null,
           rawOutput: resolvedText,
@@ -504,6 +697,13 @@ export const generateUI = createServerFn({ method: "POST" })
       }
 
       if (turnError) {
+        logWarn("generate-ui", "turn finished with error", {
+          requestId,
+          workspaceId,
+          threadId,
+          error: turnError,
+          durationMs: Date.now() - startTime,
+        });
         return {
           specJson: null,
           rawOutput: resolvedText,
@@ -517,6 +717,13 @@ export const generateUI = createServerFn({ method: "POST" })
       // Extract and validate JSON from the accumulated text
       try {
         const spec = extractSpec(resolvedText);
+        logInfo("generate-ui", "turn completed", {
+          requestId,
+          workspaceId,
+          threadId,
+          rawLength: resolvedText.length,
+          durationMs: Date.now() - startTime,
+        });
         return {
           specJson: JSON.stringify(spec),
           rawOutput: resolvedText,
@@ -526,6 +733,13 @@ export const generateUI = createServerFn({ method: "POST" })
           error: null,
         };
       } catch (err) {
+        logWarn("generate-ui", "failed to parse spec", {
+          requestId,
+          workspaceId,
+          threadId,
+          error: err instanceof Error ? err.message : String(err),
+          rawLength: resolvedText.length,
+        });
         return {
           specJson: null,
           rawOutput: resolvedText,
@@ -536,6 +750,10 @@ export const generateUI = createServerFn({ method: "POST" })
         };
       }
     } catch (err) {
+      logError("generate-ui", "request failed", {
+        requestId,
+        error: err instanceof Error ? err.message : String(err),
+      });
       return {
         specJson: null,
         rawOutput: "",
@@ -545,6 +763,10 @@ export const generateUI = createServerFn({ method: "POST" })
         error: err instanceof Error ? err.message : String(err),
       };
     } finally {
+      logInfo("generate-ui", "request end", {
+        requestId,
+        durationMs: Date.now() - startTime,
+      });
       client.close();
     }
   });
@@ -579,26 +801,323 @@ function synthesizeSteps(
 }
 
 /**
+ * Validate a flat Spec for referential integrity. Repairs minor issues
+ * (dangling children refs) and logs warnings instead of throwing, so
+ * the renderer can attempt to display what it can.
+ */
+function validateSpec(spec: Record<string, unknown>): Record<string, unknown> {
+  const root = spec.root as string;
+  const elements = spec.elements as Record<string, Record<string, unknown>> | undefined;
+
+  if (!elements || typeof elements !== "object") {
+    logWarn("generate-ui", "validateSpec: missing elements map");
+    return spec;
+  }
+
+  // Ensure root element exists
+  if (!elements[root]) {
+    const keys = Object.keys(elements);
+    if (keys.length > 0) {
+      logWarn("generate-ui", "validateSpec: root key not in elements, remapping", {
+        declared: root,
+        remapped: keys[0],
+      });
+      spec.root = keys[0];
+    } else {
+      logWarn("generate-ui", "validateSpec: empty elements map");
+    }
+    return spec;
+  }
+
+  // Prune dangling children refs
+  for (const [key, el] of Object.entries(elements)) {
+    if (!Array.isArray(el.children)) continue;
+    const valid = (el.children as string[]).filter((childKey) => {
+      if (typeof childKey !== "string" || !elements[childKey]) {
+        logWarn("generate-ui", "validateSpec: pruning dangling child ref", {
+          parent: key,
+          child: childKey,
+        });
+        return false;
+      }
+      return true;
+    });
+    el.children = valid.length > 0 ? valid : undefined;
+  }
+
+  // Ensure every element has a type
+  for (const [key, el] of Object.entries(elements)) {
+    if (!el.type || typeof el.type !== "string") {
+      logWarn("generate-ui", "validateSpec: element missing type, defaulting to Card", { key });
+      el.type = "Card";
+    }
+  }
+
+  return spec;
+}
+
+/**
+ * Compile JSONL SpecStream patches into a flat Spec object.
+ * Each line is {"op":"set","path":"/root"|"/elements/<key>","value":...}
+ * Returns null if the text is not valid JSONL patches.
+ */
+function compileJsonlPatches(text: string): Record<string, unknown> | null {
+  // Strip markdown fences if present
+  const stripped = text.replace(/```(?:jsonl?)?\s*\n?([\s\S]*?)\n?```/g, "$1");
+  const lines = stripped.split("\n").filter((l) => l.trim());
+  if (lines.length === 0) return null;
+
+  // Quick sniff: first parseable line must look like a patch
+  let foundPatch = false;
+  for (const line of lines) {
+    try {
+      const obj = JSON.parse(line);
+      if (obj && typeof obj.op === "string" && typeof obj.path === "string") {
+        foundPatch = true;
+        break;
+      }
+      // Not a patch — bail early
+      return null;
+    } catch {
+      continue; // skip blank/malformed lines, keep looking
+    }
+  }
+  if (!foundPatch) return null;
+
+  const elements: Record<string, Record<string, unknown>> = {};
+  let root: string | null = null;
+
+  for (const line of lines) {
+    let patch: { op?: string; path?: string; value?: unknown };
+    try {
+      patch = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (patch.op !== "set" || typeof patch.path !== "string") continue;
+
+    if (patch.path === "/root") {
+      root = typeof patch.value === "string" ? patch.value : null;
+    } else if (patch.path.startsWith("/elements/")) {
+      const key = patch.path.slice("/elements/".length);
+      if (key && patch.value && typeof patch.value === "object") {
+        elements[key] = patch.value as Record<string, unknown>;
+      }
+    }
+  }
+
+  if (root && Object.keys(elements).length > 0) {
+    return { root, elements };
+  }
+  return null;
+}
+
+/**
  * Extract a Spec JSON object from raw model text.
- * Handles cases where the model wraps JSON in markdown fences.
+ *
+ * Attempts multiple strategies in order:
+ *  1. JSONL SpecStream patches (the format we ask for)
+ *  2. Single JSON that is already flat Spec ({root, elements})
+ *  3. Single JSON nested tree ({type, props?, children?}) → flatten
+ *  4. Wrapper object with a single value that is a spec or tree
  */
 function extractSpec(text: string): Record<string, unknown> {
-  // Try to find a JSON block in markdown fences
-  const fenceMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)\n?```/);
-  const jsonStr = fenceMatch ? fenceMatch[1] : text.trim();
+  // --- Strategy 1: JSONL SpecStream patches ---
+  const fromPatches = compileJsonlPatches(text);
+  if (fromPatches) {
+    logDebug("generate-ui", "extractSpec: compiled from JSONL patches");
+    return validateSpec(fromPatches);
+  }
 
-  try {
-    const parsed = JSON.parse(jsonStr);
-    // Basic shape check
-    if (parsed && typeof parsed.root === "string" && parsed.elements) {
-      return parsed as Record<string, unknown>;
+  // --- Strategy 2–4: Single JSON object ---
+  const fenceMatch = text.match(/```(?:json)?\s*\n?([\s\S]*?)\n?```/);
+  const candidates = [fenceMatch ? fenceMatch[1] : null, text.trim()];
+  const extracted = findFirstJsonValue(text);
+  if (extracted) {
+    candidates.push(extracted);
+  }
+
+  let parsed: Record<string, unknown> | null = null;
+  let lastError: unknown = null;
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      parsed = JSON.parse(candidate) as Record<string, unknown>;
+      break;
+    } catch (err) {
+      lastError = err;
     }
-    throw new Error("Parsed JSON does not match Spec shape (missing root or elements)");
-  } catch (err) {
+  }
+
+  if (!parsed) {
     throw new Error(
-      `Failed to parse Codex output as Spec: ${err instanceof Error ? err.message : String(err)}\n\nRaw output:\n${text.slice(0, 500)}`
+      `Failed to parse Codex output as JSON: ${lastError instanceof Error ? lastError.message : String(lastError)}\n\nRaw output:\n${text.slice(0, 500)}`
     );
   }
+
+  // Strategy 2: Already flat Spec format
+  if (typeof parsed.root === "string" && parsed.elements) {
+    logDebug("generate-ui", "extractSpec: already flat Spec");
+    return validateSpec(parsed);
+  }
+
+  // Strategy 3: Nested component tree → flatten
+  if (typeof parsed.type === "string") {
+    logDebug("generate-ui", "extractSpec: flattening nested tree", {
+      type: parsed.type,
+      keys: Object.keys(parsed),
+    });
+    return validateSpec(flattenNestedTree(parsed));
+  }
+
+  // Strategy 4: Wrapper object — e.g. {dashboard: {type:...}} or {spec: {root:...}}
+  const values = Object.values(parsed);
+  if (values.length === 1 && values[0] && typeof values[0] === "object") {
+    const inner = values[0] as Record<string, unknown>;
+    if (typeof inner.root === "string" && inner.elements) {
+      logDebug("generate-ui", "extractSpec: unwrapped single-key wrapper (flat)");
+      return validateSpec(inner);
+    }
+    if (typeof inner.type === "string") {
+      logDebug("generate-ui", "extractSpec: unwrapped single-key wrapper (tree)");
+      return validateSpec(flattenNestedTree(inner));
+    }
+  }
+
+  throw new Error(
+    `Codex output is valid JSON but not a recognized Spec or component tree shape.\n\nKeys: ${Object.keys(parsed).join(", ")}\nRaw output:\n${text.slice(0, 500)}`
+  );
+}
+
+function findFirstJsonValue(text: string): string | null {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch !== "{" && ch !== "[") continue;
+    const end = findMatchingJsonEnd(text, i);
+    if (end === -1) continue;
+    const candidate = text.slice(i, end + 1);
+    try {
+      JSON.parse(candidate);
+      return candidate;
+    } catch {
+      // Keep scanning for the next viable JSON block.
+    }
+  }
+  return null;
+}
+
+function findMatchingJsonEnd(text: string, start: number): number {
+  const stack: string[] = [];
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === "\"") {
+      inString = true;
+      continue;
+    }
+
+    if (ch === "{" || ch === "[") {
+      stack.push(ch);
+      continue;
+    }
+
+    if (ch === "}" || ch === "]") {
+      if (stack.length === 0) return -1;
+      const last = stack[stack.length - 1];
+      const expected = last === "{" ? "}" : "]";
+      if (ch !== expected) return -1;
+      stack.pop();
+      if (stack.length === 0) return i;
+    }
+  }
+
+  return -1;
+}
+
+/** Keys that are structural (not forwarded to props) during tree flattening. */
+const STRUCTURAL_KEYS = new Set(["type", "children", "key", "props"]);
+
+/**
+ * Convert a nested component tree (the shape LLMs naturally produce)
+ * into the flat Spec format json-render expects.
+ *
+ * Handles both standard shape:
+ *   { type: "Card", props: {...}, children: [{ type: "Stat", ... }] }
+ * and non-standard shapes where extra keys sit alongside type:
+ *   { type: "Dashboard", title: "Memory", data: {...} }
+ *
+ * Output: { root: "card-1", elements: { "card-1": {...}, "stat-1": {...} } }
+ */
+function flattenNestedTree(
+  node: Record<string, unknown>
+): Record<string, unknown> {
+  const elements: Record<string, Record<string, unknown>> = {};
+  let counter = 0;
+
+  function makeKey(type: string): string {
+    counter++;
+    const base = type.replace(/\./g, "-").toLowerCase();
+    return `${base}-${counter}`;
+  }
+
+  function walk(n: Record<string, unknown>): string {
+    const type = (typeof n.type === "string" ? n.type : "Card");
+
+    // Prefer explicit `key` from the node, otherwise generate one
+    const key = (typeof n.key === "string" && n.key) ? n.key : makeKey(type);
+
+    // Build props: use explicit `props` if present, otherwise collect all
+    // non-structural keys. This handles models that output
+    // {type:"Dashboard", title:"Memory", data:{...}} instead of using `props`.
+    let props: Record<string, unknown>;
+    if (n.props && typeof n.props === "object" && !Array.isArray(n.props)) {
+      props = { ...(n.props as Record<string, unknown>) };
+    } else {
+      props = {};
+      for (const [k, v] of Object.entries(n)) {
+        if (STRUCTURAL_KEYS.has(k)) continue;
+        props[k] = v;
+      }
+    }
+
+    // Recurse into children (only objects with a `type` field)
+    const childKeys: string[] = [];
+    const rawChildren = n.children;
+    if (Array.isArray(rawChildren)) {
+      for (const child of rawChildren) {
+        if (child && typeof child === "object" && typeof (child as Record<string, unknown>).type === "string") {
+          childKeys.push(walk(child as Record<string, unknown>));
+        }
+      }
+    }
+
+    const element: Record<string, unknown> = { key, type, props };
+    if (childKeys.length > 0) {
+      element.children = childKeys;
+    }
+    elements[key] = element;
+    return key;
+  }
+
+  const rootKey = walk(node);
+  return { root: rootKey, elements };
 }
 
 const TERMINAL_TURN_METHODS = new Set([
@@ -725,6 +1244,15 @@ function getTerminalTurnEvent(
   // Codex-specific task completion
   if (method === "codex/event/task_complete") {
     return { done: true };
+  }
+
+  // Explicit error events (non turn/*)
+  if (
+    method === "error" ||
+    method === "codex/event/stream_error" ||
+    method === "codex/event/error"
+  ) {
+    return { done: true, error: extractTurnError(params) ?? "codex error" };
   }
 
   if (!method.startsWith("turn/")) return { done: false };

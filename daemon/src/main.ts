@@ -120,12 +120,13 @@ async function main(): Promise<void> {
     setVerbose(cli.verbose);
   }
   const envLogFile = process.env.CODEX_MONITOR_DAEMON_LOG_FILE ?? null;
+  const defaultLogFile = path.join(process.cwd(), ".logs", "daemon.log");
   const effectiveLogFile =
-    cli.logFile ?? envLogFile ?? path.join(cli.dataDir, "daemon.log");
+    cli.logFile ?? envLogFile ?? defaultLogFile;
   if (effectiveLogFile) {
     setLogFile(effectiveLogFile);
   }
-  logDebug("startup", "parsed cli args", {
+  logInfo("startup", "parsed cli args", {
     listen: cli.listen,
     dataDir: cli.dataDir,
     insecureNoAuth: cli.insecureNoAuth,

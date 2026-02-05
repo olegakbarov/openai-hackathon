@@ -1,6 +1,6 @@
 import type { Router } from "../router.js";
 import type { HandlerContext, IWorkspaceSession } from "../types.js";
-import { logDebug } from "../logger.js";
+import { logDebug, logInfo, logWarn } from "../logger.js";
 
 /**
  * Register proxy handlers that forward calls to the per-workspace
@@ -13,12 +13,29 @@ export function registerProxyHandlers(router: Router): void {
     "start_thread",
     async (params: unknown, ctx: HandlerContext) => {
       const { workspaceId } = params as { workspaceId: string };
-      logDebug("proxy", "start_thread", { workspaceId });
+      logInfo("proxy", "start_thread", { workspaceId });
       const { session, workspace } = getSession(workspaceId, ctx);
-      return session.call("thread/start", {
-        cwd: workspace.path,
-        approvalPolicy: "on-request",
-      });
+      try {
+        const result = await session.call("thread/start", {
+          cwd: workspace.path,
+          approvalPolicy: "on-request",
+        });
+        logInfo("proxy", "start_thread ok", {
+          workspaceId,
+          resultType: typeof result,
+          resultKeys:
+            result && typeof result === "object"
+              ? Object.keys(result as Record<string, unknown>)
+              : null,
+        });
+        return result;
+      } catch (err) {
+        logWarn("proxy", "start_thread failed", {
+          workspaceId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        throw err;
+      }
     },
   );
 
@@ -82,6 +99,7 @@ export function registerProxyHandlers(router: Router): void {
         accessMode,
         images,
         collaborationMode,
+        responseFormat,
       } = params as {
         workspaceId: string;
         threadId: string;
@@ -91,6 +109,7 @@ export function registerProxyHandlers(router: Router): void {
         accessMode?: string;
         images?: string[];
         collaborationMode?: string;
+        responseFormat?: Record<string, unknown>;
       };
       logDebug("proxy", "send_user_message", {
         workspaceId,
@@ -101,6 +120,13 @@ export function registerProxyHandlers(router: Router): void {
         collaborationMode: collaborationMode ?? null,
         textLength: typeof text === "string" ? text.length : 0,
         imagesCount: images?.length ?? 0,
+      });
+      logInfo("proxy", "send_user_message", {
+        workspaceId,
+        threadId,
+        model: model ?? null,
+        accessMode: accessMode ?? null,
+        collaborationMode: collaborationMode ?? null,
       });
 
       const { session, workspace } = getSession(workspaceId, ctx);
@@ -159,8 +185,30 @@ export function registerProxyHandlers(router: Router): void {
       if (effort !== undefined) turnParams.effort = effort;
       if (collaborationMode !== undefined)
         turnParams.collaborationMode = collaborationMode;
+      // Forward structured output format to app-server → OpenAI Responses API
+      if (responseFormat !== undefined)
+        turnParams.text = { format: responseFormat };
 
-      return session.call("turn/start", turnParams);
+      try {
+        const result = await session.call("turn/start", turnParams);
+        logInfo("proxy", "turn started", {
+          workspaceId,
+          threadId,
+          resultType: typeof result,
+          resultKeys:
+            result && typeof result === "object"
+              ? Object.keys(result as Record<string, unknown>)
+              : null,
+        });
+        return result;
+      } catch (err) {
+        logWarn("proxy", "turn start failed", {
+          workspaceId,
+          threadId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        throw err;
+      }
     },
   );
 

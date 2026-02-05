@@ -3,8 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "dev": "xmcp dev",
-    "build": "xmcp build"
+    "dev": "nodemon --watch src --ext ts,tsx,js,json --exec \"npm run build && node logged-http.mjs\"",
+    "build": "xmcp build",
+    "start": "node logged-http.mjs"
   },
   "dependencies": {
     "pidusage": "^4.0.1",
@@ -15,6 +16,7 @@
   "devDependencies": {
     "@types/node": "^20.11.30",
     "@types/pidusage": "^2.0.4",
+    "nodemon": "^3.1.0",
     "typescript": "^5.4.5"
   }
 }

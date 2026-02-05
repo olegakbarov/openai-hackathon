@@ -7,7 +7,7 @@ import type {
   IWorkspaceSession,
   WorkspaceEntry,
 } from "./types.js";
-import { logDebug } from "./logger.js";
+import { logDebug, logInfo, logWarn } from "./logger.js";
 
 const INITIALIZE_TIMEOUT_MS = 15_000;
 
@@ -55,10 +55,11 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
    */
   async start(): Promise<void> {
     const bin = this.workspace.codex_bin || "codex";
-    logDebug("session", "spawning app-server", {
+    logInfo("session", "spawning app-server", {
       workspaceId: this._workspaceId,
       bin,
       cwd: this.workspace.path,
+      codexHome: this.codexHome,
     });
 
     const child = spawn(bin, ["app-server"], {
@@ -71,8 +72,8 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
     this._alive = true;
 
     // Wire up exit handling early so we catch crashes during init.
-    child.on("exit", () => this.onExit());
-    child.on("error", () => this.onExit());
+    child.on("exit", (code, signal) => this.onExit(code, signal));
+    child.on("error", (err) => this.onExit(null, null, err));
 
     // Set up stdout and stderr readers.
     this.setupStdoutReader(child);
@@ -85,7 +86,7 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
     this.writeLine(JSON.stringify({ method: "initialized" }));
 
     // Emit codex/connected event to all subscribers.
-    logDebug("session", "app-server connected", {
+    logInfo("session", "app-server connected", {
       workspaceId: this._workspaceId,
     });
     this.eventBus.emit({
@@ -161,11 +162,15 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
    */
   private initializeHandshake(child: ChildProcess): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      logInfo("session", "initialize handshake start", {
+        workspaceId: this._workspaceId,
+        timeoutMs: INITIALIZE_TIMEOUT_MS,
+      });
       const timer = setTimeout(() => {
         this.pending.delete(1);
         child.kill();
         this._alive = false;
-        logDebug("session", "initialize timed out", {
+        logWarn("session", "initialize timed out", {
           workspaceId: this._workspaceId,
           timeoutMs: INITIALIZE_TIMEOUT_MS,
         });
@@ -175,10 +180,17 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
       this.pending.set(1, {
         resolve: () => {
           clearTimeout(timer);
+          logInfo("session", "initialize ok", {
+            workspaceId: this._workspaceId,
+          });
           resolve();
         },
         reject: (err: Error) => {
           clearTimeout(timer);
+          logWarn("session", "initialize failed", {
+            workspaceId: this._workspaceId,
+            error: err.message,
+          });
           reject(err);
         },
       });
@@ -195,7 +207,7 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
         },
       });
 
-      logDebug("session", "initialize -> app-server", {
+      logInfo("session", "initialize -> app-server", {
         workspaceId: this._workspaceId,
       });
       this.writeLine(initRequest);
@@ -222,9 +234,10 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
         msg = JSON.parse(line) as Record<string, unknown>;
       } catch (err: unknown) {
         // Parse error — broadcast codex/parseError.
-        logDebug("session", "stdout parse error", {
+        logWarn("session", "stdout parse error", {
           workspaceId: this._workspaceId,
           error: err instanceof Error ? err.message : String(err),
+          preview: line.slice(0, 200),
         });
         this.eventBus.emit({
           workspace_id: this._workspaceId,
@@ -249,7 +262,7 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
           this.pending.delete(msg.id);
           if ("error" in msg) {
             const errObj = msg.error as { message?: string } | undefined;
-            logDebug("session", "response error from app-server", {
+            logWarn("session", "response error from app-server", {
               workspaceId: this._workspaceId,
               id: msg.id,
               message: errObj?.message ?? "unknown app-server error",
@@ -270,9 +283,11 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
 
       // Notification from app-server.
       if (typeof msg.method === "string") {
+        const summary = summarizeAppServerEvent(msg.method, msg.params);
         logDebug("session", "notification from app-server", {
           workspaceId: this._workspaceId,
           method: msg.method,
+          ...summary,
         });
         this.eventBus.emit({
           workspace_id: this._workspaceId,
@@ -295,8 +310,9 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
     rl.on("line", (line: string) => {
       if (!line.trim()) return;
 
-      logDebug("session", "stderr from app-server", {
+      logWarn("session", "stderr from app-server", {
         workspaceId: this._workspaceId,
+        message: line.slice(0, 500),
       });
       this.eventBus.emit({
         workspace_id: this._workspaceId,
@@ -309,12 +325,19 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
   }
 
   /** Handle child process exit: reject all pending, emit disconnected. */
-  private onExit(): void {
+  private onExit(
+    code: number | null = null,
+    signal: NodeJS.Signals | null = null,
+    err?: Error,
+  ): void {
     if (!this._alive) return; // Already cleaned up (e.g. explicit kill()).
     this._alive = false;
-    logDebug("session", "app-server exited", {
+    logWarn("session", "app-server exited", {
       workspaceId: this._workspaceId,
       pending: this.pending.size,
+      code,
+      signal,
+      error: err?.message ?? null,
     });
 
     // Reject all pending calls.
@@ -341,4 +364,39 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
       this.process.stdin.write(line + "\n");
     }
   }
+}
+
+function summarizeAppServerEvent(
+  method: string,
+  params: unknown,
+): Record<string, unknown> {
+  if (!params || typeof params !== "object") return {};
+  const p = params as Record<string, unknown>;
+  const summary: Record<string, unknown> = {
+    paramKeys: Object.keys(p),
+  };
+
+  if (method.startsWith("item/")) {
+    const item = p.item as Record<string, unknown> | undefined;
+    if (item && typeof item === "object") {
+      summary.itemType =
+        typeof item.type === "string" ? item.type : null;
+      summary.itemId = typeof item.id === "string" ? item.id : null;
+    }
+    if (typeof p.delta === "string") {
+      summary.deltaLength = p.delta.length;
+    }
+  }
+
+  if (method.startsWith("turn/")) {
+    const err =
+      typeof p.error === "string"
+        ? p.error
+        : typeof p.message === "string"
+        ? p.message
+        : null;
+    if (err) summary.error = err;
+  }
+
+  return summary;
 }
