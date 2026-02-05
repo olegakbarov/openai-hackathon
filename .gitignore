@@ -1,1 +1,12 @@
 node_modules/
+
+# Build output
+.output/
+.vinxi/
+mcp/system-info/dist/
+mcp/system-info/.xmcp/
+output/
+
+# Generated files
+app/routeTree.gen.ts
+.shadcn-all.txt
