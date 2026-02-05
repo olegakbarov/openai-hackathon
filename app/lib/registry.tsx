@@ -33,6 +33,9 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
+import { Progress } from "@/components/ui/progress";
+import { TrendingUpIcon, TrendingDownIcon, MinusIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useDataBinding } from "@json-render/react";
 
 function BoundInput({
@@ -203,4 +206,51 @@ export const registry: ComponentRegistry = {
   Separator: ({ element }) => (
     <Separator orientation={element.props.orientation} />
   ),
+
+  Progress: ({ element }) => {
+    const { label, value, color } = element.props;
+    const colorClass =
+      color === "success"
+        ? "[&>div]:bg-green-500"
+        : color === "warning"
+          ? "[&>div]:bg-yellow-500"
+          : color === "destructive"
+            ? "[&>div]:bg-red-500"
+            : "";
+    return (
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-muted-foreground">{label}</span>
+          <span className="font-medium">{Math.round(value)}%</span>
+        </div>
+        <Progress value={value} className={cn("h-2", colorClass)} />
+      </div>
+    );
+  },
+
+  Stat: ({ element }) => {
+    const { label, value, description, trend } = element.props;
+    return (
+      <Card>
+        <CardContent className="p-4">
+          <p className="text-sm text-muted-foreground">{label}</p>
+          <div className="mt-1 flex items-center gap-2">
+            <span className="text-2xl font-bold">{value}</span>
+            {trend === "up" && (
+              <TrendingUpIcon className="size-4 text-green-500" />
+            )}
+            {trend === "down" && (
+              <TrendingDownIcon className="size-4 text-red-500" />
+            )}
+            {trend === "flat" && (
+              <MinusIcon className="size-4 text-muted-foreground" />
+            )}
+          </div>
+          {description && (
+            <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+          )}
+        </CardContent>
+      </Card>
+    );
+  },
 };

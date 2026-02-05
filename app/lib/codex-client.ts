@@ -102,10 +102,13 @@ export class CodexClient {
    * Start a new thread in the given workspace.
    */
   async startThread(workspaceId: string): Promise<{ threadId: string }> {
-    const result = (await this.call("start_thread", { workspaceId })) as {
-      threadId: string;
-    };
-    return result;
+    const result = await this.call("start_thread", { workspaceId });
+    const threadId = extractThreadId(result);
+    if (!threadId) {
+      const raw = safeStringify(result);
+      throw new Error(`start_thread did not return a thread id (got: ${raw})`);
+    }
+    return { threadId };
   }
 
   /**
@@ -114,9 +117,15 @@ export class CodexClient {
   async sendMessage(
     workspaceId: string,
     threadId: string,
-    text: string
+    text: string,
+    options?: { accessMode?: string; model?: string }
   ): Promise<unknown> {
-    return this.call("send_user_message", { workspaceId, threadId, text });
+    return this.call("send_user_message", {
+      workspaceId,
+      threadId,
+      text,
+      ...options,
+    });
   }
 
   /**
@@ -172,5 +181,46 @@ export class CodexClient {
         }
       }
     }
+  }
+}
+
+function extractThreadId(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  if (!value || typeof value !== "object") return null;
+
+  const obj = value as Record<string, unknown>;
+  const direct = pickThreadId(obj);
+  if (direct) return direct;
+
+  const thread = obj.thread;
+  if (thread && typeof thread === "object") {
+    const nested = pickThreadId(thread as Record<string, unknown>);
+    if (nested) return nested;
+  }
+
+  const inner = obj.result;
+  if (inner && typeof inner === "object") {
+    const nested = pickThreadId(inner as Record<string, unknown>);
+    if (nested) return nested;
+  }
+
+  return null;
+}
+
+function pickThreadId(obj: Record<string, unknown>): string | null {
+  const value = obj.threadId ?? obj.thread_id ?? obj.id;
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  return null;
+}
+
+function safeStringify(value: unknown): string {
+  try {
+    const json = JSON.stringify(value);
+    if (json && json.length > 500) return `${json.slice(0, 500)}…`;
+    return json ?? String(value);
+  } catch {
+    return String(value);
   }
 }

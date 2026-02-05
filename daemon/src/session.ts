@@ -7,6 +7,7 @@ import type {
   IWorkspaceSession,
   WorkspaceEntry,
 } from "./types.js";
+import { logDebug } from "./logger.js";
 
 const INITIALIZE_TIMEOUT_MS = 15_000;
 
@@ -54,6 +55,11 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
    */
   async start(): Promise<void> {
     const bin = this.workspace.codex_bin || "codex";
+    logDebug("session", "spawning app-server", {
+      workspaceId: this._workspaceId,
+      bin,
+      cwd: this.workspace.path,
+    });
 
     const child = spawn(bin, ["app-server"], {
       cwd: this.workspace.path,
@@ -79,6 +85,9 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
     this.writeLine(JSON.stringify({ method: "initialized" }));
 
     // Emit codex/connected event to all subscribers.
+    logDebug("session", "app-server connected", {
+      workspaceId: this._workspaceId,
+    });
     this.eventBus.emit({
       workspace_id: this._workspaceId,
       message: {
@@ -95,6 +104,10 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
   call(method: string, params: unknown): Promise<unknown> {
     return new Promise<unknown>((resolve, reject) => {
       if (!this._alive || !this.process?.stdin?.writable) {
+        logDebug("session", "call failed (not connected)", {
+          workspaceId: this._workspaceId,
+          method,
+        });
         reject(new Error("workspace not connected"));
         return;
       }
@@ -103,6 +116,11 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
       this.pending.set(id, { resolve, reject });
 
       const message = JSON.stringify({ id, method, params });
+      logDebug("session", "call -> app-server", {
+        workspaceId: this._workspaceId,
+        id,
+        method,
+      });
       this.writeLine(message);
     });
   }
@@ -116,6 +134,10 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
     }
 
     const message = JSON.stringify({ id: requestId, result });
+    logDebug("session", "respond -> app-server", {
+      workspaceId: this._workspaceId,
+      id: requestId,
+    });
     this.writeLine(message);
   }
 
@@ -123,6 +145,9 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
   kill(): void {
     if (this.process) {
       this._alive = false;
+      logDebug("session", "killing app-server", {
+        workspaceId: this._workspaceId,
+      });
       this.process.kill();
       this.process = null;
     }
@@ -140,6 +165,10 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
         this.pending.delete(1);
         child.kill();
         this._alive = false;
+        logDebug("session", "initialize timed out", {
+          workspaceId: this._workspaceId,
+          timeoutMs: INITIALIZE_TIMEOUT_MS,
+        });
         reject(new Error("initialize timed out"));
       }, INITIALIZE_TIMEOUT_MS);
 
@@ -166,6 +195,9 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
         },
       });
 
+      logDebug("session", "initialize -> app-server", {
+        workspaceId: this._workspaceId,
+      });
       this.writeLine(initRequest);
     });
   }
@@ -190,6 +222,10 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
         msg = JSON.parse(line) as Record<string, unknown>;
       } catch (err: unknown) {
         // Parse error — broadcast codex/parseError.
+        logDebug("session", "stdout parse error", {
+          workspaceId: this._workspaceId,
+          error: err instanceof Error ? err.message : String(err),
+        });
         this.eventBus.emit({
           workspace_id: this._workspaceId,
           message: {
@@ -213,10 +249,19 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
           this.pending.delete(msg.id);
           if ("error" in msg) {
             const errObj = msg.error as { message?: string } | undefined;
+            logDebug("session", "response error from app-server", {
+              workspaceId: this._workspaceId,
+              id: msg.id,
+              message: errObj?.message ?? "unknown app-server error",
+            });
             pending.reject(
               new Error(errObj?.message ?? "unknown app-server error"),
             );
           } else {
+            logDebug("session", "response ok from app-server", {
+              workspaceId: this._workspaceId,
+              id: msg.id,
+            });
             pending.resolve(msg.result);
           }
         }
@@ -225,6 +270,10 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
 
       // Notification from app-server.
       if (typeof msg.method === "string") {
+        logDebug("session", "notification from app-server", {
+          workspaceId: this._workspaceId,
+          method: msg.method,
+        });
         this.eventBus.emit({
           workspace_id: this._workspaceId,
           message: msg,
@@ -246,6 +295,9 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
     rl.on("line", (line: string) => {
       if (!line.trim()) return;
 
+      logDebug("session", "stderr from app-server", {
+        workspaceId: this._workspaceId,
+      });
       this.eventBus.emit({
         workspace_id: this._workspaceId,
         message: {
@@ -260,6 +312,10 @@ export class WorkspaceSessionImpl implements IWorkspaceSession {
   private onExit(): void {
     if (!this._alive) return; // Already cleaned up (e.g. explicit kill()).
     this._alive = false;
+    logDebug("session", "app-server exited", {
+      workspaceId: this._workspaceId,
+      pending: this.pending.size,
+    });
 
     // Reject all pending calls.
     for (const [id, { reject }] of this.pending) {

@@ -101,6 +101,30 @@ export const catalog = createCatalog({
       }),
       hasChildren: false,
     },
+    Progress: {
+      description:
+        "A labeled progress bar showing a percentage. Use for CPU load, memory usage, disk capacity, etc.",
+      props: z.object({
+        label: z.string(),
+        value: z.number().min(0).max(100),
+        max: z.number().optional(),
+        color: z
+          .enum(["default", "success", "warning", "destructive"])
+          .optional(),
+      }),
+      hasChildren: false,
+    },
+    Stat: {
+      description:
+        "A single headline metric with a label, bold value, optional trend direction, and description. Use for KPIs and summary numbers.",
+      props: z.object({
+        label: z.string(),
+        value: z.string(),
+        description: z.string().optional(),
+        trend: z.enum(["up", "down", "flat"]).optional(),
+      }),
+      hasChildren: false,
+    },
   },
   actions: {
     submit: {

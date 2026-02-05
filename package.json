@@ -51,7 +51,7 @@
     "@streamdown/mermaid": "^1.0.1",
     "@tanstack/react-router": "1.120.20",
     "@tanstack/react-table": "^8.21.3",
-    "@tanstack/start": "1.120.20",
+    "@tanstack/react-start": "1.120.20",
     "@xyflow/react": "^12.10.0",
     "ai": "^6.0.72",
     "ansi-to-react": "^6.2.6",

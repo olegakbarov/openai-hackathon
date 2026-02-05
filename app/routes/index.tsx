@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import type { Spec } from "@json-render/core";
 import {
@@ -8,11 +8,8 @@ import {
 } from "@json-render/react";
 import { registry } from "@/lib/registry";
 import { generateUI } from "@/lib/generate-ui";
-import { Badge } from "@/components/ui/badge";
+import type { ProgressStep, GenerateUIResult } from "@/lib/generate-ui";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
-import { Spinner } from "@/components/ui/spinner";
 import {
   Artifact,
   ArtifactHeader,
@@ -30,13 +27,86 @@ import {
   PromptInputSubmit,
   PromptInputTools,
 } from "@/components/ai-elements/prompt-input";
+// import { SpeechInput } from "@/components/ai-elements/speech-input"; // BISECT: Web Speech API
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+  ConversationEmptyState,
+  ConversationDownload,
+} from "@/components/ai-elements/conversation";
+import type { ConversationMessage } from "@/components/ai-elements/conversation";
+import {
+  Message,
+  MessageContent,
+  MessageToolbar,
+  MessageActions,
+  MessageAction,
+} from "@/components/ai-elements/message";
+import {
+  ChainOfThought,
+  ChainOfThoughtHeader,
+  ChainOfThoughtContent,
+  ChainOfThoughtStep,
+} from "@/components/ai-elements/chain-of-thought";
+import {
+  Terminal,
+  TerminalHeader,
+  TerminalTitle,
+  TerminalContent,
+} from "@/components/ai-elements/terminal";
+import { CodeBlock } from "@/components/ai-elements/code-block";
+import {
+  Task,
+  TaskTrigger,
+  TaskContent,
+  TaskItem,
+  TaskItemFile,
+} from "@/components/ai-elements/task";
+import { Checkpoint, CheckpointIcon } from "@/components/ai-elements/checkpoint";
+import {
+  Snippet,
+  SnippetInput,
+  SnippetCopyButton,
+} from "@/components/ai-elements/snippet";
+import {
+  OpenIn,
+  OpenInTrigger,
+  OpenInContent,
+  OpenInLabel,
+  OpenInSeparator,
+  OpenInChatGPT,
+  OpenInClaude,
+  OpenInv0,
+  OpenInCursor,
+} from "@/components/ai-elements/open-in-chat";
+// import { Persona } from "@/components/ai-elements/persona"; // BISECT: heavy WebGL2 dep
+import {
+  Agent,
+  AgentHeader,
+  AgentContent,
+  AgentInstructions,
+} from "@/components/ai-elements/agent";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   CopyIcon,
-  LayoutDashboardIcon,
-  SparklesIcon,
+  CheckIcon,
   Trash2Icon,
-  WandSparklesIcon,
+  ActivityIcon,
+  ExternalLinkIcon,
+  RefreshCwIcon,
+  ClipboardIcon,
+  CpuIcon,
+  MemoryStickIcon,
+  HardDriveIcon,
+  NetworkIcon,
+  ContainerIcon,
+  MonitorIcon,
+  SearchIcon,
+  TrendingUpIcon,
+  BellIcon,
+  LayoutDashboardIcon,
+  PlugIcon,
 } from "lucide-react";
 
 export const Route = createFileRoute("/")({
@@ -51,15 +121,46 @@ interface HistoryEntry {
   id: string;
   query: string;
   spec: Spec | null;
+  rawOutput: string | null;
+  steps: ProgressStep[];
+  toolsCalled: string[];
+  durationMs: number | null;
   error: string | null;
   loading: boolean;
 }
 
 // ---------------------------------------------------------------------------
+// Tool icon map
+// ---------------------------------------------------------------------------
+
+const TOOL_ICONS: Record<string, typeof ActivityIcon> = {
+  connect: PlugIcon,
+  render: LayoutDashboardIcon,
+  "system.overview": MonitorIcon,
+  "system.cpu": CpuIcon,
+  "system.memory": MemoryStickIcon,
+  "system.disk": HardDriveIcon,
+  "system.network": NetworkIcon,
+  "system.processes": ActivityIcon,
+  "system.docker": ContainerIcon,
+  "system.hardware": MonitorIcon,
+  "system.process.find": SearchIcon,
+  "system.process.top": TrendingUpIcon,
+  "system.history": TrendingUpIcon,
+  "system.trend": TrendingUpIcon,
+  "system.alerts.set": BellIcon,
+  "system.alerts.list": BellIcon,
+  "system.alerts.check": BellIcon,
+};
+
+// ---------------------------------------------------------------------------
 // Action handlers for json-render
 // ---------------------------------------------------------------------------
 
-const actionHandlers: Record<string, (params: Record<string, unknown>) => unknown> = {
+const actionHandlers: Record<
+  string,
+  (params: Record<string, unknown>) => unknown
+> = {
   submit: (params) => {
     console.log("[action:submit]", params);
   },
@@ -80,13 +181,52 @@ const actionHandlers: Record<string, (params: Record<string, unknown>) => unknow
 // Suggestions
 // ---------------------------------------------------------------------------
 
+const CAPABILITIES = [
+  { icon: CpuIcon, title: "CPU & Load", desc: "Cores, temperature, speed", query: "Show detailed CPU information" },
+  { icon: MemoryStickIcon, title: "Memory & Swap", desc: "Usage, DIMM layout", query: "Show memory usage breakdown" },
+  { icon: HardDriveIcon, title: "Disk & Storage", desc: "Mounts, I/O, free space", query: "How much disk space do I have left?" },
+  { icon: NetworkIcon, title: "Network", desc: "Interfaces, throughput", query: "What's the network throughput right now?" },
+  { icon: ActivityIcon, title: "Processes", desc: "Top by CPU or memory", query: "Which processes are using the most CPU?" },
+  { icon: ContainerIcon, title: "Docker", desc: "Containers, images, stats", query: "Are any Docker containers running?" },
+];
+
 const SUGGESTIONS = [
-  "A signup form with email and password",
-  "Dashboard with sales metrics",
-  "Pricing table with 3 tiers",
-  "Settings page with tabs",
-  "User profile card",
-  "Data table with filtering",
+  "Show me a system overview",
+  "Which processes are using the most CPU?",
+  "How much disk space do I have left?",
+  "Show memory usage breakdown",
+];
+
+// ---------------------------------------------------------------------------
+// CopyButton
+// ---------------------------------------------------------------------------
+
+function CopyButton({ spec }: { spec: Spec }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = useCallback(() => {
+    navigator.clipboard.writeText(JSON.stringify(spec, null, 2));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, [spec]);
+
+  return (
+    <ArtifactAction
+      tooltip={copied ? "Copied!" : "Copy JSON spec"}
+      icon={copied ? CheckIcon : CopyIcon}
+      onClick={handleCopy}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Optimistic steps shown while loading
+// ---------------------------------------------------------------------------
+
+const OPTIMISTIC_STEPS: ProgressStep[] = [
+  { label: "Connecting to Codex", status: "active", toolName: "connect" },
+  { label: "Fetching system data", status: "pending" },
+  { label: "Building dashboard", status: "pending", toolName: "render" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -96,16 +236,28 @@ const SUGGESTIONS = [
 function Home() {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [loading, setLoading] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [personaState, setPersonaState] = useState<
+    "idle" | "thinking" | "speaking"
+  >("idle");
 
-  const scrollToBottom = useCallback(() => {
-    requestAnimationFrame(() => {
-      scrollRef.current?.scrollTo({
-        top: scrollRef.current.scrollHeight,
-        behavior: "smooth",
-      });
-    });
-  }, []);
+  // Derive conversation messages for download
+  const conversationMessages = useMemo<ConversationMessage[]>(() => {
+    const msgs: ConversationMessage[] = [];
+    for (const entry of history) {
+      msgs.push({ role: "user", content: entry.query });
+      if (entry.error) {
+        msgs.push({ role: "assistant", content: `Error: ${entry.error}` });
+      } else if (entry.spec) {
+        msgs.push({
+          role: "assistant",
+          content: `[Dashboard with ${Object.keys(entry.spec.elements ?? {}).length} components]\n\n${entry.rawOutput ?? ""}`,
+        });
+      } else if (entry.loading) {
+        msgs.push({ role: "assistant", content: "Loading..." });
+      }
+    }
+    return msgs;
+  }, [history]);
 
   const generate = useCallback(
     async (query: string) => {
@@ -116,17 +268,42 @@ function Home() {
 
       setHistory((prev) => [
         ...prev,
-        { id, query: trimmed, spec: null, error: null, loading: true },
+        {
+          id,
+          query: trimmed,
+          spec: null,
+          rawOutput: null,
+          steps: OPTIMISTIC_STEPS,
+          toolsCalled: [],
+          durationMs: null,
+          error: null,
+          loading: true,
+        },
       ]);
       setLoading(true);
-      scrollToBottom();
+      setPersonaState("thinking");
 
       try {
-        const jsonStr = await generateUI({ data: { query: trimmed } });
-        const spec = JSON.parse(jsonStr as string) as Spec;
+        const result = await generateUI({ data: { query: trimmed } }) as GenerateUIResult;
+        const spec = result.specJson ? (JSON.parse(result.specJson) as Spec) : null;
         setHistory((prev) =>
-          prev.map((e) => (e.id === id ? { ...e, spec, loading: false } : e))
+          prev.map((e) =>
+            e.id === id
+              ? {
+                  ...e,
+                  spec,
+                  rawOutput: result.rawOutput,
+                  steps: result.steps,
+                  toolsCalled: result.toolsCalled,
+                  durationMs: result.durationMs,
+                  error: result.error,
+                  loading: false,
+                }
+              : e
+          )
         );
+        setPersonaState("speaking");
+        setTimeout(() => setPersonaState("idle"), 2000);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         setHistory((prev) =>
@@ -134,12 +311,12 @@ function Home() {
             e.id === id ? { ...e, error: message, loading: false } : e
           )
         );
+        setPersonaState("idle");
       } finally {
         setLoading(false);
-        scrollToBottom();
       }
     },
-    [loading, scrollToBottom]
+    [loading]
   );
 
   const handleSubmit = useCallback(
@@ -160,8 +337,9 @@ function Home() {
     setHistory((prev) => prev.filter((e) => e.id !== id));
   }, []);
 
-  const copySpec = useCallback((spec: Spec) => {
-    navigator.clipboard.writeText(JSON.stringify(spec, null, 2));
+  const copyResponse = useCallback((entry: HistoryEntry) => {
+    const text = entry.rawOutput ?? JSON.stringify(entry.spec, null, 2) ?? "";
+    navigator.clipboard.writeText(text);
   }, []);
 
   const hasHistory = history.length > 0;
@@ -175,153 +353,306 @@ function Home() {
             <header className="flex shrink-0 items-center justify-between border-b px-6 py-3">
               <div className="flex items-center gap-3">
                 <div className="flex size-8 items-center justify-center rounded-lg bg-primary">
-                  <WandSparklesIcon className="size-4 text-primary-foreground" />
+                  <ActivityIcon className="size-4 text-primary-foreground" />
                 </div>
                 <div>
                   <h1 className="text-sm font-semibold leading-none">
-                    UI Generator
+                    System Monitor
                   </h1>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Describe any interface, get it instantly
+                    Ask about your system's health and performance
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                {hasHistory && (
-                  <Badge variant="secondary" className="text-xs">
-                    {history.length} generation{history.length !== 1 && "s"}
-                  </Badge>
-                )}
-                <Badge variant="outline" className="gap-1 text-xs">
-                  <SparklesIcon className="size-3" />
-                  Codex
-                </Badge>
-              </div>
             </header>
 
-            {/* ─── Content ─── */}
-            <div className="flex-1 overflow-hidden">
-              <ScrollArea className="h-full" ref={scrollRef}>
-                <div className="mx-auto max-w-3xl px-4 py-6">
-                  {/* Empty State */}
-                  {!hasHistory && !loading && (
-                    <div className="flex flex-col items-center justify-center py-24">
-                      <div className="flex size-16 items-center justify-center rounded-2xl bg-primary/10">
-                        <LayoutDashboardIcon className="size-8 text-primary" />
-                      </div>
-                      <h2 className="mt-6 text-xl font-semibold">
-                        What would you like to build?
-                      </h2>
-                      <p className="mt-2 max-w-md text-center text-sm text-muted-foreground">
-                        Describe any UI component or page layout and watch it
-                        come to life. Powered by AI with a rich component
-                        library.
-                      </p>
-                      <Separator className="my-8 max-w-xs" />
-                      <p className="mb-3 text-xs font-medium text-muted-foreground">
-                        Try one of these
-                      </p>
-                      <Suggestions className="max-w-lg flex-wrap justify-center gap-2">
-                        {SUGGESTIONS.map((s) => (
-                          <Suggestion
-                            key={s}
-                            suggestion={s}
-                            onClick={handleSuggestion}
-                          />
-                        ))}
-                      </Suggestions>
+            {/* ─── Conversation ─── */}
+            <Conversation className="flex-1">
+              <ConversationContent className="mx-auto max-w-3xl px-4 py-6">
+                {/* Empty State */}
+                {!hasHistory && !loading && (
+                  <ConversationEmptyState className="h-auto justify-start py-8">
+                    {/* Hero */}
+                    {/* BISECT: Persona (WebGL2) removed */}
+                    <div className="flex size-16 items-center justify-center rounded-full bg-muted">
+                      <ActivityIcon className="size-6 text-muted-foreground" />
                     </div>
-                  )}
+                    <div className="mt-3 space-y-1 text-center">
+                      <h2 className="text-lg font-semibold">System Monitor</h2>
+                      <p className="max-w-md text-xs text-muted-foreground">
+                        Live system metrics as visual dashboards — powered by MCP tools
+                      </p>
+                    </div>
 
-                  {/* History Entries */}
-                  {history.map((entry) => (
-                    <div key={entry.id} className="mb-8">
-                      {/* User Query */}
-                      <div className="mb-4 flex items-start justify-end">
-                        <div className="max-w-[80%] rounded-2xl bg-secondary px-4 py-3 text-sm">
-                          {entry.query}
-                        </div>
-                      </div>
+                    {/* Capabilities Grid */}
+                    <div className="mt-4 grid w-full max-w-lg grid-cols-2 gap-2">
+                      {CAPABILITIES.map((cap) => (
+                        <button
+                          key={cap.title}
+                          onClick={() => generate(cap.query)}
+                          className="flex items-start gap-3 rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent"
+                        >
+                          <cap.icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                          <div>
+                            <p className="text-sm font-medium">{cap.title}</p>
+                            <p className="text-xs text-muted-foreground">{cap.desc}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
 
-                      {/* Loading State */}
-                      {entry.loading && (
-                        <div className="flex items-center gap-3 py-4">
-                          <Spinner className="size-4" />
-                          <Shimmer
-                            className="text-sm font-medium"
-                            duration={1.5}
-                          >
-                            Generating your UI...
-                          </Shimmer>
-                        </div>
-                      )}
+                    {/* Agent Identity Card */}
+                    <Agent className="mt-4 max-w-md">
+                      <AgentHeader name="System Monitor" />
+                      <AgentContent>
+                        <AgentInstructions>
+                          I fetch live metrics from your machine via MCP tools and present them as interactive dashboards.
+                        </AgentInstructions>
+                      </AgentContent>
+                    </Agent>
 
-                      {/* Error State */}
-                      {entry.error && (
-                        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-sm">
-                          <p className="font-medium text-destructive">
-                            Generation failed
-                          </p>
-                          <pre className="mt-2 whitespace-pre-wrap text-xs text-destructive/80">
-                            {entry.error}
-                          </pre>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="mt-3"
-                            onClick={() => {
-                              removeEntry(entry.id);
-                              generate(entry.query);
-                            }}
-                          >
-                            Retry
-                          </Button>
-                        </div>
-                      )}
+                    {/* Quick Suggestions */}
+                    <Suggestions className="mt-4 max-w-lg flex-wrap justify-center gap-2">
+                      {SUGGESTIONS.map((s) => (
+                        <Suggestion
+                          key={s}
+                          suggestion={s}
+                          onClick={handleSuggestion}
+                        />
+                      ))}
+                    </Suggestions>
 
-                      {/* Generated UI Artifact */}
-                      {entry.spec && (
-                        <Artifact>
-                          <ArtifactHeader>
-                            <ArtifactTitle>Generated UI</ArtifactTitle>
-                            <ArtifactActions>
-                              <ArtifactAction
-                                tooltip="Copy JSON spec"
-                                icon={CopyIcon}
-                                onClick={() => copySpec(entry.spec!)}
-                              />
-                              <ArtifactAction
-                                tooltip="Remove"
-                                icon={Trash2Icon}
-                                onClick={() => removeEntry(entry.id)}
-                              />
-                            </ArtifactActions>
-                          </ArtifactHeader>
-                          <ArtifactContent>
-                            <div className="space-y-4">
-                              <Renderer
-                                spec={entry.spec}
-                                registry={registry}
-                              />
+                    {/* Copyable command snippet */}
+                    <div className="mt-3 w-full max-w-xs">
+                      <Snippet code="system.overview">
+                        <SnippetInput />
+                        <SnippetCopyButton />
+                      </Snippet>
+                    </div>
+                  </ConversationEmptyState>
+                )}
+
+                {/* History Entries */}
+                {history.map((entry, idx) => (
+                  <div key={entry.id} className="space-y-4">
+                    {/* Checkpoint separator between turns */}
+                    {idx > 0 && (
+                      <Checkpoint>
+                        <CheckpointIcon />
+                      </Checkpoint>
+                    )}
+
+                    {/* User Message */}
+                    <Message from="user">
+                      <MessageContent>{entry.query}</MessageContent>
+                    </Message>
+
+                    {/* Assistant Message */}
+                    <Message from="assistant">
+                      <MessageContent>
+                        {/* Chain of Thought */}
+                        {(entry.loading || entry.steps.length > 0) && (
+                          <ChainOfThought defaultOpen={entry.loading}>
+                            <ChainOfThoughtHeader>
+                              {entry.loading
+                                ? "Thinking..."
+                                : `Completed in ${((entry.durationMs ?? 0) / 1000).toFixed(1)}s`}
+                            </ChainOfThoughtHeader>
+                            <ChainOfThoughtContent>
+                              {entry.steps.map((step, i) => (
+                                <ChainOfThoughtStep
+                                  key={`${entry.id}-step-${i}`}
+                                  label={step.label}
+                                  description={step.description}
+                                  status={step.status}
+                                  icon={TOOL_ICONS[step.toolName ?? ""] ?? ActivityIcon}
+                                />
+                              ))}
+                            </ChainOfThoughtContent>
+                          </ChainOfThought>
+                        )}
+
+                        {/* Loading State */}
+                        {entry.loading && (
+                          <div className="flex items-center gap-3 py-2">
+                            {/* BISECT: Persona (WebGL2) removed */}
+                            <div className="flex size-8 items-center justify-center rounded-full bg-muted animate-pulse">
+                              <ActivityIcon className="size-4 text-muted-foreground" />
                             </div>
-                          </ArtifactContent>
-                        </Artifact>
+                            <Shimmer
+                              className="text-sm font-medium"
+                              duration={1.5}
+                            >
+                              Fetching system data...
+                            </Shimmer>
+                          </div>
+                        )}
+
+                        {/* Error State */}
+                        {entry.error && !entry.loading && (
+                          <Terminal output={entry.error} className="mt-2">
+                            <TerminalHeader>
+                              <TerminalTitle>Error Output</TerminalTitle>
+                            </TerminalHeader>
+                            <TerminalContent />
+                          </Terminal>
+                        )}
+
+                        {/* Generated UI Artifact */}
+                        {entry.spec && (
+                          <>
+                            <Artifact>
+                              <ArtifactHeader>
+                                <ArtifactTitle>System Metrics</ArtifactTitle>
+                                <ArtifactActions>
+                                  {/* Open in other AI tools */}
+                                  <OpenIn query={entry.query}>
+                                    <OpenInTrigger>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="size-8 p-0 text-muted-foreground hover:text-foreground"
+                                      >
+                                        <ExternalLinkIcon className="size-4" />
+                                        <span className="sr-only">Open in...</span>
+                                      </Button>
+                                    </OpenInTrigger>
+                                    <OpenInContent>
+                                      <OpenInLabel>Open in another tool</OpenInLabel>
+                                      <OpenInSeparator />
+                                      <OpenInChatGPT />
+                                      <OpenInClaude />
+                                      <OpenInv0 />
+                                      <OpenInCursor />
+                                    </OpenInContent>
+                                  </OpenIn>
+
+                                  <CopyButton spec={entry.spec} />
+                                  <ArtifactAction
+                                    tooltip="Remove"
+                                    icon={Trash2Icon}
+                                    onClick={() => removeEntry(entry.id)}
+                                  />
+                                </ArtifactActions>
+                              </ArtifactHeader>
+                              <ArtifactContent>
+                                <div className="space-y-4">
+                                  <Renderer
+                                    spec={entry.spec}
+                                    registry={registry}
+                                  />
+                                </div>
+                              </ArtifactContent>
+                            </Artifact>
+
+                            {/* Collapsible raw output */}
+                            {entry.rawOutput && (
+                              <Task defaultOpen={false}>
+                                <TaskTrigger title="View raw Codex output" />
+                                <TaskContent>
+                                  <TaskItem>
+                                    <Terminal output={entry.rawOutput} />
+                                  </TaskItem>
+                                  {entry.toolsCalled.length > 0 && (
+                                    <TaskItem>
+                                      <div className="flex flex-wrap gap-1">
+                                        {entry.toolsCalled.map((tool) => (
+                                          <TaskItemFile key={tool}>{tool}</TaskItemFile>
+                                        ))}
+                                      </div>
+                                    </TaskItem>
+                                  )}
+                                </TaskContent>
+                              </Task>
+                            )}
+
+                            {/* Collapsible JSON spec */}
+                            <Task defaultOpen={false}>
+                              <TaskTrigger title="View JSON spec" />
+                              <TaskContent>
+                                <TaskItem>
+                                  <CodeBlock
+                                    code={JSON.stringify(entry.spec, null, 2)}
+                                    language="json"
+                                    showLineNumbers
+                                  />
+                                </TaskItem>
+                              </TaskContent>
+                            </Task>
+                          </>
+                        )}
+                      </MessageContent>
+
+                      {/* Message Toolbar (only for completed messages) */}
+                      {!entry.loading && (entry.spec || entry.error) && (
+                        <MessageToolbar>
+                          <MessageActions>
+                            <MessageAction
+                              tooltip="Copy response"
+                              onClick={() => copyResponse(entry)}
+                            >
+                              <ClipboardIcon className="size-4" />
+                            </MessageAction>
+                            <MessageAction
+                              tooltip="Retry"
+                              onClick={() => {
+                                removeEntry(entry.id);
+                                generate(entry.query);
+                              }}
+                            >
+                              <RefreshCwIcon className="size-4" />
+                            </MessageAction>
+                            <MessageAction
+                              tooltip="Remove"
+                              onClick={() => removeEntry(entry.id)}
+                            >
+                              <Trash2Icon className="size-4" />
+                            </MessageAction>
+                          </MessageActions>
+                          {entry.durationMs != null && (
+                            <span className="text-xs text-muted-foreground">
+                              {(entry.durationMs / 1000).toFixed(1)}s
+                            </span>
+                          )}
+                        </MessageToolbar>
                       )}
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
-            </div>
+                    </Message>
+                  </div>
+                ))}
+              </ConversationContent>
+              <ConversationScrollButton />
+
+              {/* Conversation download */}
+              {conversationMessages.length > 0 && (
+                <ConversationDownload
+                  messages={conversationMessages}
+                  filename={`system-monitor-${new Date().toISOString().slice(0, 10)}.md`}
+                />
+              )}
+            </Conversation>
 
             {/* ─── Input Area ─── */}
             <div className="shrink-0 border-t bg-background">
               <div className="mx-auto max-w-3xl px-4 py-4">
+                {/* Suggestions below input when history exists */}
+                {hasHistory && !loading && (
+                  <Suggestions className="mb-3 gap-2">
+                    {SUGGESTIONS.slice(0, 3).map((s) => (
+                      <Suggestion
+                        key={s}
+                        suggestion={s}
+                        onClick={handleSuggestion}
+                        className="text-xs"
+                      />
+                    ))}
+                  </Suggestions>
+                )}
                 <PromptInput
                   onSubmit={handleSubmit}
                   className="rounded-xl shadow-sm"
                 >
                   <PromptInputTextarea
-                    placeholder="Describe the UI you want to build..."
+                    placeholder="Ask about your system metrics..."
                     disabled={loading}
                   />
                   <PromptInputFooter>
@@ -330,10 +661,13 @@ function Home() {
                         Enter to send
                       </span>
                     </PromptInputTools>
-                    <PromptInputSubmit
-                      disabled={loading}
-                      status={loading ? "submitted" : "ready" as any}
-                    />
+                    <div className="flex items-center gap-2">
+                      {/* BISECT: SpeechInput (Web Speech API) removed */}
+                      <PromptInputSubmit
+                        disabled={loading}
+                        status={loading ? "submitted" : "ready" as any}
+                      />
+                    </div>
                   </PromptInputFooter>
                 </PromptInput>
               </div>

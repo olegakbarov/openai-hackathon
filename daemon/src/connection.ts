@@ -1,6 +1,7 @@
 import type { Socket } from "node:net";
 import type { IEventBus, AppServerEvent, HandlerContext } from "./types.js";
 import type { Router } from "./router.js";
+import { logDebug } from "./logger.js";
 
 type ConnectionState = "unauthenticated" | "authenticated" | "closed";
 
@@ -19,6 +20,7 @@ export class ClientConnection {
   private writeQueue: string[] = [];
   private draining: boolean = false;
   private eventUnsubscribe: (() => void) | null = null;
+  private readonly connId: string;
 
   constructor(
     private socket: Socket,
@@ -27,6 +29,10 @@ export class ClientConnection {
     private eventBus: IEventBus,
     private ctx: HandlerContext,
   ) {
+    const addr = socket.remoteAddress ?? "unknown";
+    const port = socket.remotePort ?? "unknown";
+    this.connId = `${addr}:${port}-${Date.now()}`;
+
     // If no token is required, start authenticated immediately
     this.state = token === null ? "authenticated" : "unauthenticated";
 
@@ -42,10 +48,12 @@ export class ClientConnection {
     });
 
     socket.on("error", () => {
+      logDebug("conn", "socket error", { connId: this.connId });
       this.transitionToClosed();
     });
 
     socket.on("close", () => {
+      logDebug("conn", "socket closed", { connId: this.connId });
       this.transitionToClosed();
     });
 
@@ -74,6 +82,11 @@ export class ClientConnection {
   private onData(chunk: string): void {
     if (this.state === "closed") return;
 
+    logDebug("conn", "received data chunk", {
+      connId: this.connId,
+      bytes: chunk.length,
+    });
+
     this.buffer += chunk;
 
     // Process all complete lines
@@ -97,6 +110,7 @@ export class ClientConnection {
     try {
       msg = JSON.parse(trimmed) as Record<string, unknown>;
     } catch {
+      logDebug("conn", "invalid json", { connId: this.connId, line: trimmed });
       return;
     }
 
@@ -107,8 +121,19 @@ export class ClientConnection {
     const method = msg.method as string | undefined;
     const params = msg.params;
 
+    logDebug("conn", "rpc request", {
+      connId: this.connId,
+      id,
+      method: method ?? null,
+    });
+
     // If unauthenticated and not an auth request, reject
     if (this.state === "unauthenticated" && method !== "auth") {
+      logDebug("conn", "unauthorized request", {
+        connId: this.connId,
+        id,
+        method: method ?? null,
+      });
       this.sendError(id, "unauthorized");
       return;
     }
@@ -130,6 +155,7 @@ export class ClientConnection {
   private handleAuth(id: number, params: unknown): void {
     // In no-auth mode, auth always succeeds
     if (this.token === null) {
+      logDebug("conn", "auth bypassed (no-auth mode)", { connId: this.connId, id });
       this.transitionToAuthenticated();
       this.sendResult(id, { ok: true });
       return;
@@ -151,10 +177,12 @@ export class ClientConnection {
     }
 
     if (clientToken !== this.token) {
+      logDebug("conn", "auth failed", { connId: this.connId, id });
       this.sendError(id, "invalid token");
       return;
     }
 
+    logDebug("conn", "auth ok", { connId: this.connId, id });
     this.transitionToAuthenticated();
     this.sendResult(id, { ok: true });
   }
@@ -162,14 +190,30 @@ export class ClientConnection {
   // ── Dispatch ──
 
   private dispatch(id: number, method: string, params: unknown): void {
+    logDebug("conn", "dispatch start", {
+      connId: this.connId,
+      id,
+      method,
+    });
     this.router
       .handle(method, params, this.ctx)
       .then((result) => {
+        logDebug("conn", "dispatch success", {
+          connId: this.connId,
+          id,
+          method,
+        });
         this.sendResult(id, result);
       })
       .catch((err: unknown) => {
         const message =
           err instanceof Error ? err.message : "internal error";
+        logDebug("conn", "dispatch error", {
+          connId: this.connId,
+          id,
+          method,
+          message,
+        });
         this.sendError(id, message);
       });
   }
@@ -179,12 +223,14 @@ export class ClientConnection {
   private transitionToAuthenticated(): void {
     if (this.state === "authenticated") return;
     this.state = "authenticated";
+    logDebug("conn", "state -> authenticated", { connId: this.connId });
     this.subscribeToEvents();
   }
 
   private transitionToClosed(): void {
     if (this.state === "closed") return;
     this.state = "closed";
+    logDebug("conn", "state -> closed", { connId: this.connId });
     this.writeQueue.length = 0;
     if (this.eventUnsubscribe) {
       this.eventUnsubscribe();
@@ -194,8 +240,13 @@ export class ClientConnection {
 
   private subscribeToEvents(): void {
     if (this.eventUnsubscribe) return;
+    logDebug("conn", "subscribed to events", { connId: this.connId });
     this.eventUnsubscribe = this.eventBus.subscribe(
       (event: AppServerEvent) => {
+        logDebug("conn", "forwarding app-server event", {
+          connId: this.connId,
+          method: event.message?.method ?? null,
+        });
         this.send({
           method: "app-server-event",
           params: event,
@@ -225,11 +276,16 @@ export class ClientConnection {
         ok = this.socket.write(line);
       } catch {
         // Socket write error — transition to closed and drop remaining
+        logDebug("conn", "socket write failed", { connId: this.connId });
         this.transitionToClosed();
         return;
       }
       if (!ok) {
         // Backpressure — wait for drain event
+        logDebug("conn", "backpressure", {
+          connId: this.connId,
+          queued: this.writeQueue.length,
+        });
         this.draining = true;
         return;
       }
@@ -239,10 +295,12 @@ export class ClientConnection {
   // ── Helpers ──
 
   private sendResult(id: number, result: unknown): void {
+    logDebug("conn", "send result", { connId: this.connId, id });
     this.send({ id, result });
   }
 
   private sendError(id: number, message: string): void {
+    logDebug("conn", "send error", { connId: this.connId, id, message });
     this.send({ id, error: { message } });
   }
 }

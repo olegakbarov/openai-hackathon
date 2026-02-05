@@ -1,0 +1,96 @@
+/**
+ * Simple keyword-based intent detector — no LLM call.
+ *
+ * Scans the user query for system-related keywords and returns
+ * which data categories are relevant. Used by generate-ui.ts
+ * to decide whether to fetch live system data before prompting.
+ */
+
+export type Category =
+  | "overview"
+  | "cpu"
+  | "memory"
+  | "disk"
+  | "network"
+  | "docker"
+  | "processes"
+  | "alerts";
+
+export interface IntentResult {
+  needsSystemData: boolean;
+  categories: Category[];
+}
+
+const KEYWORD_MAP: Record<string, Category> = {
+  cpu: "cpu",
+  processor: "cpu",
+  load: "cpu",
+  core: "cpu",
+
+  memory: "memory",
+  ram: "memory",
+  swap: "memory",
+
+  disk: "disk",
+  storage: "disk",
+  filesystem: "disk",
+  "disk space": "disk",
+
+  network: "network",
+  wifi: "network",
+  ethernet: "network",
+  throughput: "network",
+  bandwidth: "network",
+
+  docker: "docker",
+  container: "docker",
+
+  process: "processes",
+  processes: "processes",
+  top: "processes",
+  pid: "processes",
+
+  alert: "alerts",
+  alerts: "alerts",
+  warning: "alerts",
+  threshold: "alerts",
+};
+
+/** Catch-all phrases that map to "overview" */
+const OVERVIEW_PHRASES = [
+  "how are we doing",
+  "status",
+  "health",
+  "dashboard",
+  "overview",
+  "system",
+  "monitor",
+  "metrics",
+  "how's my",
+  "what's running",
+  "summary",
+  "uptime",
+];
+
+export function detectIntent(query: string): IntentResult {
+  const lower = query.toLowerCase();
+  const categories = new Set<Category>();
+
+  // Check specific keywords
+  for (const [keyword, category] of Object.entries(KEYWORD_MAP)) {
+    if (lower.includes(keyword)) {
+      categories.add(category);
+    }
+  }
+
+  // Check overview phrases
+  for (const phrase of OVERVIEW_PHRASES) {
+    if (lower.includes(phrase)) {
+      categories.add("overview");
+      break;
+    }
+  }
+
+  const needsSystemData = categories.size > 0;
+  return { needsSystemData, categories: Array.from(categories) };
+}

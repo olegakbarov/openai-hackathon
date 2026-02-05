@@ -6,6 +6,7 @@ import { EventBus } from "./event-bus.js";
 import { Router } from "./router.js";
 import { DaemonServer } from "./server.js";
 import { defaultDataDir, parseListenAddr } from "./util.js";
+import { logDebug, setVerbose } from "./logger.js";
 
 // Handler registrations
 import { registerHealthHandlers } from "./handlers/health.js";
@@ -35,6 +36,7 @@ Options:
   --data-dir <path>      Data directory for persistence
   --token <token>        Auth token (or set CODEX_MONITOR_DAEMON_TOKEN)
   --insecure-no-auth     Disable auth (dev only)
+  --verbose              Enable verbose logging (or set CODEX_MONITOR_DAEMON_VERBOSE=1)
   -h, --help             Show this help message
 `.trim();
   console.log(help);
@@ -45,6 +47,7 @@ interface CliArgs {
   dataDir: string;
   token: string | null;
   insecureNoAuth: boolean;
+  verbose: boolean | null;
 }
 
 function parseArgs(): CliArgs {
@@ -54,6 +57,7 @@ function parseArgs(): CliArgs {
   let dataDir = "";
   let token: string | null = null;
   let insecureNoAuth = false;
+  let verbose: boolean | null = null;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -69,6 +73,9 @@ function parseArgs(): CliArgs {
         break;
       case "--insecure-no-auth":
         insecureNoAuth = true;
+        break;
+      case "--verbose":
+        verbose = true;
         break;
       case "-h":
       case "--help":
@@ -95,13 +102,23 @@ function parseArgs(): CliArgs {
     dataDir = defaultDataDir();
   }
 
-  return { listen, dataDir, token, insecureNoAuth };
+  return { listen, dataDir, token, insecureNoAuth, verbose };
 }
 
 // ── Main ──
 
 async function main(): Promise<void> {
   const cli = parseArgs();
+  if (cli.verbose !== null) {
+    setVerbose(cli.verbose);
+  }
+  logDebug("startup", "parsed cli args", {
+    listen: cli.listen,
+    dataDir: cli.dataDir,
+    insecureNoAuth: cli.insecureNoAuth,
+    hasToken: Boolean(cli.token),
+    verbose: cli.verbose ?? false,
+  });
 
   // Validate: require token OR --insecure-no-auth
   if (!cli.token && !cli.insecureNoAuth) {
