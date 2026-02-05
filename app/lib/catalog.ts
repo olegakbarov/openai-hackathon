@@ -1,0 +1,127 @@
+import { z } from "zod";
+import {
+  createCatalog,
+  generateCatalogPrompt,
+  ActionSchema,
+} from "@json-render/core";
+
+export const catalog = createCatalog({
+  name: "shadcn-ui",
+  components: {
+    Card: {
+      description:
+        "A container with a title, optional description, and children. Use for grouping related content.",
+      props: z.object({
+        title: z.string(),
+        description: z.string().optional(),
+      }),
+      hasChildren: true,
+    },
+    Button: {
+      description:
+        "A clickable button that triggers an action. Use for form submissions, navigation, or any user interaction.",
+      props: z.object({
+        label: z.string(),
+        variant: z
+          .enum(["default", "destructive", "outline", "secondary", "ghost", "link"])
+          .optional(),
+        size: z.enum(["default", "sm", "lg", "icon"]).optional(),
+        action: ActionSchema.optional(),
+      }),
+      hasChildren: false,
+    },
+    Input: {
+      description:
+        "A text input field for user data entry. Use binding to connect to the data model.",
+      props: z.object({
+        placeholder: z.string().optional(),
+        type: z.enum(["text", "email", "password", "number", "tel", "url"]).optional(),
+        binding: z.string().optional(),
+      }),
+      hasChildren: false,
+    },
+    Label: {
+      description: "A text label, typically paired with an Input or Select via htmlFor.",
+      props: z.object({
+        text: z.string(),
+        htmlFor: z.string().optional(),
+      }),
+      hasChildren: false,
+    },
+    Select: {
+      description:
+        "A dropdown selector. Provide options as label/value pairs. Use binding to connect to the data model.",
+      props: z.object({
+        placeholder: z.string().optional(),
+        options: z.array(z.object({ label: z.string(), value: z.string() })),
+        binding: z.string().optional(),
+      }),
+      hasChildren: false,
+    },
+    Badge: {
+      description: "A small status indicator or tag.",
+      props: z.object({
+        text: z.string(),
+        variant: z.enum(["default", "secondary", "destructive", "outline"]).optional(),
+      }),
+      hasChildren: false,
+    },
+    Alert: {
+      description:
+        "A callout box for important messages. Use destructive variant for errors.",
+      props: z.object({
+        title: z.string(),
+        description: z.string().optional(),
+        variant: z.enum(["default", "destructive"]).optional(),
+      }),
+      hasChildren: false,
+    },
+    Tabs: {
+      description:
+        "A tabbed interface. Children are placed inside the tab content area. Each child's key should correspond to a tab value.",
+      props: z.object({
+        tabs: z.array(z.object({ label: z.string(), value: z.string() })),
+        defaultValue: z.string().optional(),
+      }),
+      hasChildren: true,
+    },
+    Table: {
+      description:
+        "A data table. Define columns with header text and accessor keys, then provide rows as objects.",
+      props: z.object({
+        columns: z.array(z.object({ header: z.string(), accessor: z.string() })),
+        rows: z.array(z.record(z.string(), z.unknown())),
+      }),
+      hasChildren: false,
+    },
+    Separator: {
+      description: "A visual divider between sections.",
+      props: z.object({
+        orientation: z.enum(["horizontal", "vertical"]).optional(),
+      }),
+      hasChildren: false,
+    },
+  },
+  actions: {
+    submit: {
+      description: "Submit form data. Params should include the data path to submit.",
+      params: z.object({ path: z.string().optional() }),
+    },
+    navigate: {
+      description: "Navigate to a URL or route.",
+      params: z.object({ to: z.string() }),
+    },
+    dismiss: {
+      description: "Dismiss or close the current element/dialog.",
+      params: z.object({}),
+    },
+    refresh: {
+      description: "Refresh the current data or view.",
+      params: z.object({}),
+    },
+  },
+});
+
+export type AppCatalog = typeof catalog;
+
+export const catalogPrompt = generateCatalogPrompt(catalog);

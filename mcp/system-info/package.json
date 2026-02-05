@@ -1,0 +1,24 @@
+{
+  "name": "system-info-mcp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "xmcp dev",
+    "build": "xmcp build"
+  },
+  "dependencies": {
+    "pidusage": "^4.0.1",
+    "systeminformation": "^5.27.8",
+    "xmcp": "^0.2.0",
+    "zod": "^3.25.76"
+  },
+  "optionalDependencies": {
+    "osx-temperature-sensor": "^1.0.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.30",
+    "@types/pidusage": "^2.0.4",
+    "typescript": "^5.4.5"
+  }
+}

@@ -1,0 +1,176 @@
+import { Socket } from "node:net";
+
+interface PendingCall {
+  resolve: (result: unknown) => void;
+  reject: (error: Error) => void;
+}
+
+interface Notification {
+  method: string;
+  params: unknown;
+}
+
+type NotificationHandler = (msg: Notification) => void;
+
+/**
+ * TCP JSON-RPC client for the Codex monitor daemon.
+ *
+ * Protocol: line-delimited JSON over TCP.
+ * - Requests carry a numeric `id` and get a response with the same `id`.
+ * - Server-pushed notifications carry `method` but no `id`.
+ */
+export class CodexClient {
+  private socket: Socket | null = null;
+  private nextId = 1;
+  private pending = new Map<number, PendingCall>();
+  private handlers: NotificationHandler[] = [];
+  private buffer = "";
+
+  /**
+   * Open a TCP connection and optionally authenticate.
+   */
+  async connect(host: string, port: number, token?: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const socket = new Socket();
+      this.socket = socket;
+
+      socket.setEncoding("utf-8");
+
+      socket.on("data", (chunk: string) => {
+        this.buffer += chunk;
+        this.drain();
+      });
+
+      socket.on("error", (err: Error) => {
+        // Reject all pending calls
+        for (const [, p] of this.pending) {
+          p.reject(err);
+        }
+        this.pending.clear();
+        reject(err);
+      });
+
+      socket.on("close", () => {
+        const err = new Error("remote backend disconnected");
+        for (const [, p] of this.pending) {
+          p.reject(err);
+        }
+        this.pending.clear();
+        this.socket = null;
+      });
+
+      socket.connect(port, host, async () => {
+        try {
+          if (token) {
+            await this.call("auth", { token });
+          }
+          resolve();
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+  }
+
+  /**
+   * Send an RPC request and await its response.
+   */
+  call(method: string, params: unknown): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      if (!this.socket) {
+        return reject(new Error("not connected"));
+      }
+      const id = this.nextId++;
+      this.pending.set(id, { resolve, reject });
+      const msg = JSON.stringify({ id, method, params }) + "\n";
+      this.socket.write(msg);
+    });
+  }
+
+  /**
+   * Subscribe to server-pushed notifications.
+   * Returns an unsubscribe function.
+   */
+  onNotification(handler: NotificationHandler): () => void {
+    this.handlers.push(handler);
+    return () => {
+      this.handlers = this.handlers.filter((h) => h !== handler);
+    };
+  }
+
+  /**
+   * Start a new thread in the given workspace.
+   */
+  async startThread(workspaceId: string): Promise<{ threadId: string }> {
+    const result = (await this.call("start_thread", { workspaceId })) as {
+      threadId: string;
+    };
+    return result;
+  }
+
+  /**
+   * Send a user message to an existing thread.
+   */
+  async sendMessage(
+    workspaceId: string,
+    threadId: string,
+    text: string
+  ): Promise<unknown> {
+    return this.call("send_user_message", { workspaceId, threadId, text });
+  }
+
+  /**
+   * Tear down the TCP connection.
+   */
+  close(): void {
+    if (this.socket) {
+      this.socket.destroy();
+      this.socket = null;
+    }
+  }
+
+  // ── internal ──────────────────────────────────
+
+  private drain(): void {
+    const lines = this.buffer.split("\n");
+    // Keep the last incomplete chunk in the buffer
+    this.buffer = lines.pop() ?? "";
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(trimmed);
+      } catch {
+        continue; // Ignore parse errors, same as daemon behaviour
+      }
+
+      // Response to a pending call
+      if (typeof msg.id === "number" && this.pending.has(msg.id)) {
+        const p = this.pending.get(msg.id)!;
+        this.pending.delete(msg.id);
+        if (msg.error && typeof msg.error === "object") {
+          p.reject(
+            new Error((msg.error as { message?: string }).message ?? "rpc error")
+          );
+        } else {
+          p.resolve(msg.result);
+        }
+        continue;
+      }
+
+      // Server notification
+      if (typeof msg.method === "string") {
+        const notification: Notification = {
+          method: msg.method,
+          params: msg.params,
+        };
+        for (const h of this.handlers) {
+          h(notification);
+        }
+      }
+    }
+  }
+}
