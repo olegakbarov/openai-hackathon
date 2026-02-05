@@ -4,6 +4,7 @@ import { Dirent } from "node:fs";
 import type { Router } from "../router.js";
 import type { HandlerContext } from "../types.js";
 import { normalizePath } from "../util.js";
+import { logDebug, logWarn } from "../logger.js";
 
 /** Directories to skip during file walks. */
 const SKIP_DIRS = new Set([
@@ -30,6 +31,7 @@ export function registerFileHandlers(router: Router): void {
     "list_workspace_files",
     async (params: unknown, ctx: HandlerContext) => {
       const { workspaceId } = params as { workspaceId: string };
+      logDebug("files", "list_workspace_files", { workspaceId });
 
       const workspace = ctx.workspaceManager.get(workspaceId);
       if (!workspace) {
@@ -60,6 +62,10 @@ export function registerFileHandlers(router: Router): void {
         workspaceId: string;
         path: string;
       };
+      logDebug("files", "read_workspace_file", {
+        workspaceId,
+        path: filePath,
+      });
 
       const workspace = ctx.workspaceManager.get(workspaceId);
       if (!workspace) {
@@ -73,6 +79,10 @@ export function registerFileHandlers(router: Router): void {
 
       // Path traversal guard: resolved path must be under workspace root
       if (!candidate.startsWith(root + path.sep) && candidate !== root) {
+        logWarn("files", "path traversal blocked", {
+          workspaceId,
+          path: filePath,
+        });
         throw new Error("Path traversal detected");
       }
 

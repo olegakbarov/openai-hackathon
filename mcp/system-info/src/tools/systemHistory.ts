@@ -30,10 +30,7 @@ export default async function systemHistory(
   const snapshots = metricHistory.getRange(args.lastMinutes);
 
   if (snapshots.length === 0) {
-    return {
-      summary:
-        "Metric collection just started. No data available yet — try again in 10-30 seconds.",
-    };
+    return "Metric collection just started. No data available yet — try again in 10-30 seconds.";
   }
 
   const values = metricHistory.extractValues(
@@ -42,13 +39,13 @@ export default async function systemHistory(
   );
 
   if (args.format === "raw") {
-    return {
+    return JSON.stringify({
       metric: args.metric,
       lastMinutes: args.lastMinutes,
       datapoints: values.length,
       values,
       timestamps: snapshots.map((s: { timestamp: number }) => s.timestamp),
-    };
+    });
   }
 
   // Summary format
@@ -75,7 +72,7 @@ export default async function systemHistory(
     `Sparkline: ${sparkline}`,
   ];
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

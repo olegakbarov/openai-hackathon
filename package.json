@@ -6,7 +6,7 @@
     "dev": "vinxi dev",
     "build": "vinxi build",
     "start": "vinxi start",
-    "daemon": "codex-monitor-daemon --insecure-no-auth"
+    "daemon": "npm --prefix daemon run dev:watch -- --insecure-no-auth"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

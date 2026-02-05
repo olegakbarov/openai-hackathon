@@ -26,7 +26,7 @@ export default async function processTop(args: InferSchema<typeof schema>) {
   const top = sorted.slice(0, args.count);
 
   if (args.format === "raw") {
-    return { collectedAt: new Date().toISOString(), count: top.length, processes: top };
+    return JSON.stringify({ collectedAt: new Date().toISOString(), count: top.length, processes: top });
   }
 
   const pidWidth = Math.max(3, ...top.map((p) => String(p.pid).length));
@@ -60,7 +60,7 @@ export default async function processTop(args: InferSchema<typeof schema>) {
     );
   }
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

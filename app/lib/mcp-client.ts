@@ -44,8 +44,13 @@ export async function callTool(
   try {
     const res = await fetch(MCP_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
       body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
         method: "tools/call",
         params: { name, arguments: args ?? {} },
       }),
@@ -55,10 +60,12 @@ export async function callTool(
     if (!res.ok) return null;
 
     const body = (await res.json()) as {
+      result?: { content?: Array<{ type: string; text?: string }> };
       content?: Array<{ type: string; text?: string }>;
     };
 
-    const text = body.content?.find((c) => c.type === "text")?.text;
+    const content = body.result?.content ?? body.content;
+    const text = content?.find((c) => c.type === "text")?.text;
     if (!text) return null;
 
     return JSON.parse(text);

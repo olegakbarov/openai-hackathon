@@ -40,14 +40,14 @@ export default async function systemProcesses(
   list = list.slice(0, args.maxProcesses);
 
   if (args.format === "raw") {
-    return {
+    return JSON.stringify({
       collectedAt: new Date().toISOString(),
       all: procs.all,
       running: procs.running,
       blocked: procs.blocked,
       sleeping: procs.sleeping,
       list,
-    };
+    });
   }
 
   const lines: string[] = [
@@ -69,7 +69,7 @@ export default async function systemProcesses(
     lines.push(`... and ${list.length - 30} more`);
   }
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

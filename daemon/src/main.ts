@@ -6,7 +6,8 @@ import { EventBus } from "./event-bus.js";
 import { Router } from "./router.js";
 import { DaemonServer } from "./server.js";
 import { defaultDataDir, parseListenAddr } from "./util.js";
-import { logDebug, setVerbose } from "./logger.js";
+import * as path from "node:path";
+import { logDebug, logError, logInfo, setLogFile, setVerbose } from "./logger.js";
 
 // Handler registrations
 import { registerHealthHandlers } from "./handlers/health.js";
@@ -37,6 +38,7 @@ Options:
   --token <token>        Auth token (or set CODEX_MONITOR_DAEMON_TOKEN)
   --insecure-no-auth     Disable auth (dev only)
   --verbose              Enable verbose logging (or set CODEX_MONITOR_DAEMON_VERBOSE=1)
+  --log-file <path>      Write logs to file (default: <data-dir>/daemon.log)
   -h, --help             Show this help message
 `.trim();
   console.log(help);
@@ -48,6 +50,7 @@ interface CliArgs {
   token: string | null;
   insecureNoAuth: boolean;
   verbose: boolean | null;
+  logFile: string | null;
 }
 
 function parseArgs(): CliArgs {
@@ -58,6 +61,7 @@ function parseArgs(): CliArgs {
   let token: string | null = null;
   let insecureNoAuth = false;
   let verbose: boolean | null = null;
+  let logFile: string | null = null;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -76,6 +80,9 @@ function parseArgs(): CliArgs {
         break;
       case "--verbose":
         verbose = true;
+        break;
+      case "--log-file":
+        logFile = args[++i] ?? null;
         break;
       case "-h":
       case "--help":
@@ -102,7 +109,7 @@ function parseArgs(): CliArgs {
     dataDir = defaultDataDir();
   }
 
-  return { listen, dataDir, token, insecureNoAuth, verbose };
+  return { listen, dataDir, token, insecureNoAuth, verbose, logFile };
 }
 
 // ── Main ──
@@ -112,16 +119,27 @@ async function main(): Promise<void> {
   if (cli.verbose !== null) {
     setVerbose(cli.verbose);
   }
+  const envLogFile = process.env.CODEX_MONITOR_DAEMON_LOG_FILE ?? null;
+  const effectiveLogFile =
+    cli.logFile ?? envLogFile ?? path.join(cli.dataDir, "daemon.log");
+  if (effectiveLogFile) {
+    setLogFile(effectiveLogFile);
+  }
   logDebug("startup", "parsed cli args", {
     listen: cli.listen,
     dataDir: cli.dataDir,
     insecureNoAuth: cli.insecureNoAuth,
     hasToken: Boolean(cli.token),
     verbose: cli.verbose ?? false,
+    logFile: effectiveLogFile,
   });
 
   // Validate: require token OR --insecure-no-auth
   if (!cli.token && !cli.insecureNoAuth) {
+    logError("startup", "missing auth token", {
+      hasToken: false,
+      insecureNoAuth: cli.insecureNoAuth,
+    });
     console.error(
       "Missing --token (or set CODEX_MONITOR_DAEMON_TOKEN). Use --insecure-no-auth for local dev only.",
     );
@@ -178,10 +196,12 @@ async function main(): Promise<void> {
   await server.listen();
 
   // 8. Log listening address
+  logInfo("startup", "daemon listening", { host, port });
   console.log(`codex-monitor-daemon listening on ${host}:${port}`);
 
   // 9. Handle SIGINT/SIGTERM → graceful shutdown
   const shutdown = async (): Promise<void> => {
+    logInfo("shutdown", "shutting down");
     console.log("\nShutting down...");
     try {
       await server.close();
@@ -205,6 +225,9 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
+  logError("fatal", "unhandled error", {
+    message: err instanceof Error ? err.message : String(err),
+  });
   console.error("Fatal error:", err);
   process.exit(1);
 });

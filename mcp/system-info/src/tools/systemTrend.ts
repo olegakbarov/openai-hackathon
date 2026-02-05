@@ -39,17 +39,14 @@ export default async function systemTrend(
   );
 
   if (trend.datapoints === 0) {
-    return {
-      summary:
-        "Insufficient data to determine trend. Collection may have just started — try again in 10-30 seconds.",
-    };
+    return "Insufficient data to determine trend. Collection may have just started — try again in 10-30 seconds.";
   }
 
   if (args.format === "raw") {
-    return {
+    return JSON.stringify({
       ...trend,
       collectedAt: new Date().toISOString(),
-    };
+    });
   }
 
   // Build a friendly metric label from the path
@@ -67,7 +64,7 @@ export default async function systemTrend(
     `  Datapoints: ${trend.datapoints}`,
   ];
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

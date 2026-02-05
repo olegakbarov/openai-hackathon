@@ -36,10 +36,7 @@ export default async function alertsSet(
     args.label
   );
 
-  return {
-    summary: `Alert #${rule.id} created: ${rule.label} (${rule.metric} ${rule.comparator} ${rule.threshold})`,
-    rule,
-  };
+  return `Alert #${rule.id} created: ${rule.label} (${rule.metric} ${rule.comparator} ${rule.threshold})`;
 }
 
 export { schema };

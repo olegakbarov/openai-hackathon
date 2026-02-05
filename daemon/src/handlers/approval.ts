@@ -3,6 +3,7 @@ import * as path from "node:path";
 import type { Router } from "../router.js";
 import type { HandlerContext } from "../types.js";
 import { resolveCodexHome } from "../codex-home.js";
+import { logDebug, logInfo, logWarn } from "../logger.js";
 
 /** Lock file wait timeout (ms). */
 const LOCK_WAIT_MS = 2_000;
@@ -27,6 +28,10 @@ export function registerApprovalHandlers(router: Router): void {
         requestId: string | number;
         result: unknown;
       };
+      logDebug("approval", "respond_to_server_request", {
+        workspaceId,
+        requestId,
+      });
 
       const session = ctx.sessionManager.get(workspaceId);
       if (!session?.alive) {
@@ -47,6 +52,7 @@ export function registerApprovalHandlers(router: Router): void {
         workspaceId: string;
         command: string[];
       };
+      logInfo("approval", "remember_approval_rule", { workspaceId });
 
       const workspace = ctx.workspaceManager.get(workspaceId);
       if (!workspace) {
@@ -100,6 +106,9 @@ export function registerApprovalHandlers(router: Router): void {
         try {
           await fs.unlink(lockPath);
         } catch {
+          logWarn("approval", "failed to remove lock file", {
+            lockPath,
+          });
           // best effort
         }
       }
@@ -131,19 +140,19 @@ async function acquireLock(lockPath: string): Promise<void> {
         try {
           const stat = await fs.stat(lockPath);
           const age = Date.now() - stat.mtimeMs;
-          if (age > LOCK_STALE_MS) {
-            // Stale lock — remove it and retry
-            try {
-              await fs.unlink(lockPath);
-            } catch {
-              // Another process may have already removed it
-            }
-            continue;
+        if (age > LOCK_STALE_MS) {
+          // Stale lock — remove it and retry
+          try {
+            await fs.unlink(lockPath);
+          } catch {
+            // Another process may have already removed it
           }
-        } catch {
-          // Lock file disappeared between check and stat — retry
           continue;
         }
+      } catch {
+        // Lock file disappeared between check and stat — retry
+        continue;
+      }
 
         // Wait and retry
         await sleep(LOCK_POLL_MS);
@@ -156,6 +165,7 @@ async function acquireLock(lockPath: string): Promise<void> {
   }
 
   // Timeout — proceed anyway (best-effort locking)
+  logWarn("approval", "lock wait timeout", { lockPath });
 }
 
 function sleep(ms: number): Promise<void> {

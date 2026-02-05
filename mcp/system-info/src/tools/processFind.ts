@@ -19,7 +19,7 @@ export const metadata: ToolMetadata = {
 
 export default async function processFind(args: InferSchema<typeof schema>) {
   if (!args.name && args.pid == null && args.port == null) {
-    return { error: "Provide at least one of: name, pid, or port" };
+    return "Error: Provide at least one of: name, pid, or port";
   }
 
   const procs = await si.processes();
@@ -50,11 +50,11 @@ export default async function processFind(args: InferSchema<typeof schema>) {
   });
 
   if (args.format === "raw") {
-    return { collectedAt: new Date().toISOString(), count: matches.length, processes: matches };
+    return JSON.stringify({ collectedAt: new Date().toISOString(), count: matches.length, processes: matches });
   }
 
   if (matches.length === 0) {
-    return { summary: "No matching processes found" };
+    return "No matching processes found";
   }
 
   const mem = await si.mem();
@@ -75,7 +75,7 @@ export default async function processFind(args: InferSchema<typeof schema>) {
     lines.push(`\n... and ${matches.length - 50} more`);
   }
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

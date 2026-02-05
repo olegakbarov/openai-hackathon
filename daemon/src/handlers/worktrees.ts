@@ -1,5 +1,6 @@
 import type { Router } from "../router.js";
 import type { HandlerContext } from "../types.js";
+import { logDebug, logInfo } from "../logger.js";
 import {
   gitWorktreeAdd,
   gitWorktreeRemove,
@@ -27,6 +28,7 @@ export function registerWorktreeHandlers(router: Router): void {
         parentId: string;
         branch: string;
       };
+      logInfo("worktrees", "add_worktree", { parentId, branch });
 
       // Validate parent exists and is "main"
       const parent = ctx.workspaceManager.get(parentId);
@@ -59,6 +61,11 @@ export function registerWorktreeHandlers(router: Router): void {
           remoteBranch = `${remote}/${branch}`;
         }
       }
+      logDebug("worktrees", "worktree remote branch", {
+        parentId,
+        branch,
+        remoteBranch: remoteBranch ?? null,
+      });
 
       try {
         await gitWorktreeAdd(repoPath, worktreePath, branch, remoteBranch);
@@ -93,6 +100,7 @@ export function registerWorktreeHandlers(router: Router): void {
     "remove_worktree",
     async (params: unknown, ctx: HandlerContext) => {
       const { id } = params as { id: string };
+      logInfo("worktrees", "remove_worktree", { id });
 
       const workspace = ctx.workspaceManager.get(id);
       if (!workspace) {
@@ -131,6 +139,7 @@ export function registerWorktreeHandlers(router: Router): void {
     "rename_worktree",
     async (params: unknown, ctx: HandlerContext) => {
       const { id, branch } = params as { id: string; branch: string };
+      logInfo("worktrees", "rename_worktree", { id, branch });
 
       const workspace = ctx.workspaceManager.get(id);
       if (!workspace) {
@@ -183,6 +192,11 @@ export function registerWorktreeHandlers(router: Router): void {
         oldBranch: string;
         newBranch: string;
       };
+      logInfo("worktrees", "rename_worktree_upstream", {
+        id,
+        oldBranch,
+        newBranch,
+      });
 
       const workspace = ctx.workspaceManager.get(id);
       if (!workspace) {

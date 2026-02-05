@@ -6,6 +6,7 @@ import type {
 } from "./types.js";
 import { WorkspaceSessionImpl } from "./session.js";
 import { resolveCodexHome } from "./codex-home.js";
+import { logDebug, logInfo } from "./logger.js";
 
 /**
  * Manages the lifecycle of `codex app-server` child processes.
@@ -32,6 +33,9 @@ export class SessionManagerImpl implements ISessionManager {
     // If there's already a live session, kill it first.
     const existing = this.sessions.get(workspace.id);
     if (existing?.alive) {
+      logInfo("session-manager", "restarting session", {
+        workspaceId: workspace.id,
+      });
       existing.kill();
     }
 
@@ -41,6 +45,10 @@ export class SessionManagerImpl implements ISessionManager {
         ? undefined // parent path lookup is done by the handler; we only have parentId
         : undefined;
     const codexHome = resolveCodexHome(workspace.path, parentPath);
+    logDebug("session-manager", "resolved CODEX_HOME", {
+      workspaceId: workspace.id,
+      codexHome,
+    });
 
     const session = new WorkspaceSessionImpl(
       workspace,
@@ -50,6 +58,9 @@ export class SessionManagerImpl implements ISessionManager {
 
     await session.start();
     this.sessions.set(workspace.id, session);
+    logInfo("session-manager", "session started", {
+      workspaceId: workspace.id,
+    });
     return session;
   }
 
@@ -57,6 +68,7 @@ export class SessionManagerImpl implements ISessionManager {
   async kill(workspaceId: string): Promise<void> {
     const session = this.sessions.get(workspaceId);
     if (session) {
+      logInfo("session-manager", "session killed", { workspaceId });
       session.kill();
       this.sessions.delete(workspaceId);
     }
@@ -65,6 +77,9 @@ export class SessionManagerImpl implements ISessionManager {
   /** Kill all active sessions. */
   async killAll(): Promise<void> {
     for (const [id, session] of this.sessions) {
+      logInfo("session-manager", "session killed (shutdown)", {
+        workspaceId: id,
+      });
       session.kill();
       this.sessions.delete(id);
     }

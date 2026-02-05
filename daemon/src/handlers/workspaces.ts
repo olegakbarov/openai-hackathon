@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import type { Router } from "../router.js";
 import type { HandlerContext, WorkspaceSettings } from "../types.js";
+import { logDebug, logInfo } from "../logger.js";
 
 /**
  * Register workspace CRUD handlers.
@@ -11,6 +12,7 @@ export function registerWorkspaceHandlers(router: Router): void {
   router.register(
     "list_workspaces",
     async (_params: unknown, ctx: HandlerContext) => {
+      logDebug("workspaces", "list_workspaces");
       return ctx.workspaceManager.list();
     },
   );
@@ -21,6 +23,7 @@ export function registerWorkspaceHandlers(router: Router): void {
     "is_workspace_path_dir",
     async (params: unknown, _ctx: HandlerContext) => {
       const { path: dirPath } = params as { path: string };
+      logDebug("workspaces", "is_workspace_path_dir", { path: dirPath });
       try {
         const stat = await fs.stat(dirPath);
         return stat.isDirectory();
@@ -39,6 +42,10 @@ export function registerWorkspaceHandlers(router: Router): void {
         path: string;
         codex_bin?: string;
       };
+      logInfo("workspaces", "add_workspace", {
+        path: dirPath,
+        codex_bin: codex_bin ?? null,
+      });
 
       // Validate that path exists and is a directory
       let stat: Awaited<ReturnType<typeof fs.stat>>;
@@ -76,6 +83,7 @@ export function registerWorkspaceHandlers(router: Router): void {
     "connect_workspace",
     async (params: unknown, ctx: HandlerContext) => {
       const { id } = params as { id: string };
+      logInfo("workspaces", "connect_workspace", { id });
 
       const workspace = ctx.workspaceManager.get(id);
       if (!workspace) {
@@ -101,6 +109,7 @@ export function registerWorkspaceHandlers(router: Router): void {
     "remove_workspace",
     async (params: unknown, ctx: HandlerContext) => {
       const { id } = params as { id: string };
+      logInfo("workspaces", "remove_workspace", { id });
 
       const workspace = ctx.workspaceManager.get(id);
       if (!workspace) {
@@ -157,6 +166,7 @@ export function registerWorkspaceHandlers(router: Router): void {
         id: string;
         settings: Partial<WorkspaceSettings>;
       };
+      logDebug("workspaces", "update_workspace_settings", { id });
       return ctx.workspaceManager.updateSettings(id, settings);
     },
   );
@@ -170,6 +180,10 @@ export function registerWorkspaceHandlers(router: Router): void {
         id: string;
         codex_bin?: string;
       };
+      logInfo("workspaces", "update_workspace_codex_bin", {
+        id,
+        codex_bin: codex_bin ?? null,
+      });
       return ctx.workspaceManager.updateCodexBin(id, codex_bin);
     },
   );

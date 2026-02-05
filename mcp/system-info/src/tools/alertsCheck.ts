@@ -24,11 +24,11 @@ export default async function alertsCheck(
   const statuses = alertEngine.check();
 
   if (statuses.length === 0) {
-    return { summary: "No alert rules configured." };
+    return "No alert rules configured.";
   }
 
   if (args.format === "raw") {
-    return { statuses };
+    return JSON.stringify({ statuses });
   }
 
   const lines = statuses.map((s: AlertStatus) => {
@@ -36,7 +36,7 @@ export default async function alertsCheck(
     return `${prefix}${s.message}`;
   });
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

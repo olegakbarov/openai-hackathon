@@ -21,7 +21,7 @@ export default async function systemNetwork(args: InferSchema<typeof schema>) {
   );
 
   if (args.format === "raw") {
-    return { collectedAt: new Date().toISOString(), sections: data, errors };
+    return JSON.stringify({ collectedAt: new Date().toISOString(), sections: data, errors });
   }
 
   const ifaces = data.networkInterfaces as Array<Record<string, unknown>> | undefined;
@@ -63,7 +63,7 @@ export default async function systemNetwork(args: InferSchema<typeof schema>) {
     lines.push(`\nUnavailable: ${Object.keys(errors).join(", ")}`);
   }
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

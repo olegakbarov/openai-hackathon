@@ -25,7 +25,7 @@ export default async function systemCpu(args: InferSchema<typeof schema>) {
   const { data, errors } = await collectSections(cpuCollectors());
 
   if (args.format === "raw") {
-    return { collectedAt: new Date().toISOString(), sections: data, errors };
+    return JSON.stringify({ collectedAt: new Date().toISOString(), sections: data, errors });
   }
 
   const cpu = data.cpu as Record<string, unknown> | undefined;
@@ -78,7 +78,7 @@ export default async function systemCpu(args: InferSchema<typeof schema>) {
     lines.push(`\nUnavailable sections: ${Object.keys(errors).join(", ")}`);
   }
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

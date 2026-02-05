@@ -18,7 +18,7 @@ export default async function systemDisk(args: InferSchema<typeof schema>) {
   const { data, errors } = await collectSections(diskCollectors());
 
   if (args.format === "raw") {
-    return { collectedAt: new Date().toISOString(), sections: data, errors };
+    return JSON.stringify({ collectedAt: new Date().toISOString(), sections: data, errors });
   }
 
   const fs = data.fsSize as Array<Record<string, unknown>> | undefined;
@@ -59,7 +59,7 @@ export default async function systemDisk(args: InferSchema<typeof schema>) {
     lines.push(`\nUnavailable: ${Object.keys(errors).join(", ")}`);
   }
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

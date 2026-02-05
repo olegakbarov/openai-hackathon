@@ -1,5 +1,6 @@
 import type { Router } from "../router.js";
 import type { HandlerContext, IWorkspaceSession } from "../types.js";
+import { logDebug } from "../logger.js";
 
 /**
  * Register proxy handlers that forward calls to the per-workspace
@@ -12,6 +13,7 @@ export function registerProxyHandlers(router: Router): void {
     "start_thread",
     async (params: unknown, ctx: HandlerContext) => {
       const { workspaceId } = params as { workspaceId: string };
+      logDebug("proxy", "start_thread", { workspaceId });
       const { session, workspace } = getSession(workspaceId, ctx);
       return session.call("thread/start", {
         cwd: workspace.path,
@@ -29,6 +31,7 @@ export function registerProxyHandlers(router: Router): void {
         workspaceId: string;
         threadId: string;
       };
+      logDebug("proxy", "resume_thread", { workspaceId, threadId });
       const { session } = getSession(workspaceId, ctx);
       return session.call("thread/resume", { threadId });
     },
@@ -44,6 +47,7 @@ export function registerProxyHandlers(router: Router): void {
         cursor?: string;
         limit?: number;
       };
+      logDebug("proxy", "list_threads", { workspaceId });
       const { session } = getSession(workspaceId, ctx);
       return session.call("thread/list", { cursor, limit });
     },
@@ -58,6 +62,7 @@ export function registerProxyHandlers(router: Router): void {
         workspaceId: string;
         threadId: string;
       };
+      logDebug("proxy", "archive_thread", { workspaceId, threadId });
       const { session } = getSession(workspaceId, ctx);
       return session.call("thread/archive", { threadId });
     },
@@ -87,6 +92,16 @@ export function registerProxyHandlers(router: Router): void {
         images?: string[];
         collaborationMode?: string;
       };
+      logDebug("proxy", "send_user_message", {
+        workspaceId,
+        threadId,
+        model: model ?? null,
+        effort: effort ?? null,
+        accessMode: accessMode ?? null,
+        collaborationMode: collaborationMode ?? null,
+        textLength: typeof text === "string" ? text.length : 0,
+        imagesCount: images?.length ?? 0,
+      });
 
       const { session, workspace } = getSession(workspaceId, ctx);
 
@@ -159,6 +174,7 @@ export function registerProxyHandlers(router: Router): void {
         threadId: string;
         turnId: string;
       };
+      logDebug("proxy", "turn_interrupt", { workspaceId, threadId, turnId });
       const { session } = getSession(workspaceId, ctx);
       return session.call("turn/interrupt", { threadId, turnId });
     },
@@ -175,6 +191,7 @@ export function registerProxyHandlers(router: Router): void {
         target: unknown;
         delivery?: unknown;
       };
+      logDebug("proxy", "start_review", { workspaceId, threadId });
       const { session } = getSession(workspaceId, ctx);
       const reviewParams: Record<string, unknown> = { threadId, target };
       if (delivery !== undefined) reviewParams.delivery = delivery;
@@ -188,6 +205,7 @@ export function registerProxyHandlers(router: Router): void {
     "model_list",
     async (params: unknown, ctx: HandlerContext) => {
       const { workspaceId } = params as { workspaceId: string };
+      logDebug("proxy", "model_list", { workspaceId });
       const { session } = getSession(workspaceId, ctx);
       return session.call("model/list", {});
     },
@@ -199,6 +217,7 @@ export function registerProxyHandlers(router: Router): void {
     "collaboration_mode_list",
     async (params: unknown, ctx: HandlerContext) => {
       const { workspaceId } = params as { workspaceId: string };
+      logDebug("proxy", "collaboration_mode_list", { workspaceId });
       const { session } = getSession(workspaceId, ctx);
       return session.call("collaborationMode/list", {});
     },
@@ -210,6 +229,7 @@ export function registerProxyHandlers(router: Router): void {
     "account_rate_limits",
     async (params: unknown, ctx: HandlerContext) => {
       const { workspaceId } = params as { workspaceId: string };
+      logDebug("proxy", "account_rate_limits", { workspaceId });
       const { session } = getSession(workspaceId, ctx);
       return session.call("account/rateLimits/read", null);
     },
@@ -221,6 +241,7 @@ export function registerProxyHandlers(router: Router): void {
     "skills_list",
     async (params: unknown, ctx: HandlerContext) => {
       const { workspaceId } = params as { workspaceId: string };
+      logDebug("proxy", "skills_list", { workspaceId });
       const { session, workspace } = getSession(workspaceId, ctx);
       return session.call("skills/list", { cwd: workspace.path });
     },

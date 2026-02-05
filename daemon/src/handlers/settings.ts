@@ -4,6 +4,7 @@ import type { Router } from "../router.js";
 import type { HandlerContext, AppSettings } from "../types.js";
 import { DEFAULT_APP_SETTINGS } from "../types.js";
 import { resolveCodexHome } from "../codex-home.js";
+import { logDebug, logInfo, logWarn } from "../logger.js";
 
 /** The four experimental feature flags stored in config.toml [features] section. */
 const FEATURE_FLAG_KEYS = [
@@ -31,6 +32,7 @@ export function registerSettingsHandlers(router: Router): void {
   router.register(
     "get_app_settings",
     async (_params: unknown, ctx: HandlerContext) => {
+      logDebug("settings", "get_app_settings");
       // Read persisted settings
       const persisted = await ctx.persistence.readJSON<Partial<AppSettings>>(
         "settings.json",
@@ -51,6 +53,7 @@ export function registerSettingsHandlers(router: Router): void {
           }
         }
       } catch {
+        logWarn("settings", "config.toml not read (defaults used)");
         // config.toml may not exist — that's fine, use defaults
       }
 
@@ -64,6 +67,7 @@ export function registerSettingsHandlers(router: Router): void {
     "update_app_settings",
     async (params: unknown, ctx: HandlerContext) => {
       const { settings } = params as { settings: AppSettings };
+      logInfo("settings", "update_app_settings");
 
       // Best-effort: write feature flags to config.toml [features] section
       try {
@@ -71,6 +75,7 @@ export function registerSettingsHandlers(router: Router): void {
         const configPath = path.join(codexHome, "config.toml");
         await writeFeatureFlags(configPath, settings);
       } catch {
+        logWarn("settings", "failed to write config.toml (continuing)");
         // Best-effort — don't fail the update
       }
 
@@ -86,6 +91,7 @@ export function registerSettingsHandlers(router: Router): void {
   router.register(
     "get_codex_config_path",
     async (_params: unknown, _ctx: HandlerContext) => {
+      logDebug("settings", "get_codex_config_path");
       let codexHome: string;
       try {
         codexHome = resolveCodexHome(process.cwd());

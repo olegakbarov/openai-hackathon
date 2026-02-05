@@ -1,4 +1,5 @@
 import { Socket } from "node:net";
+import { logDebug, logError, logInfo, logWarn } from "./server-logger";
 
 interface PendingCall {
   resolve: (result: unknown) => void;
@@ -35,13 +36,18 @@ export class CodexClient {
       this.socket = socket;
 
       socket.setEncoding("utf-8");
+      logInfo("codex-client", "connecting", { host, port });
 
       socket.on("data", (chunk: string) => {
+        logDebug("codex-client", "received data chunk", {
+          bytes: chunk.length,
+        });
         this.buffer += chunk;
         this.drain();
       });
 
       socket.on("error", (err: Error) => {
+        logError("codex-client", "socket error", { message: err.message });
         // Reject all pending calls
         for (const [, p] of this.pending) {
           p.reject(err);
@@ -51,6 +57,7 @@ export class CodexClient {
       });
 
       socket.on("close", () => {
+        logWarn("codex-client", "socket closed");
         const err = new Error("remote backend disconnected");
         for (const [, p] of this.pending) {
           p.reject(err);
@@ -62,10 +69,15 @@ export class CodexClient {
       socket.connect(port, host, async () => {
         try {
           if (token) {
+            logDebug("codex-client", "auth request");
             await this.call("auth", { token });
           }
+          logInfo("codex-client", "connected");
           resolve();
         } catch (err) {
+          logError("codex-client", "connect failed", {
+            message: err instanceof Error ? err.message : String(err),
+          });
           reject(err);
         }
       });
@@ -78,11 +90,13 @@ export class CodexClient {
   call(method: string, params: unknown): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (!this.socket) {
+        logWarn("codex-client", "call failed (not connected)", { method });
         return reject(new Error("not connected"));
       }
       const id = this.nextId++;
       this.pending.set(id, { resolve, reject });
       const msg = JSON.stringify({ id, method, params }) + "\n";
+      logDebug("codex-client", "call -> daemon", { id, method });
       this.socket.write(msg);
     });
   }
@@ -133,6 +147,7 @@ export class CodexClient {
    */
   close(): void {
     if (this.socket) {
+      logInfo("codex-client", "closing socket");
       this.socket.destroy();
       this.socket = null;
     }
@@ -153,6 +168,7 @@ export class CodexClient {
       try {
         msg = JSON.parse(trimmed);
       } catch {
+        logWarn("codex-client", "invalid json from daemon");
         continue; // Ignore parse errors, same as daemon behaviour
       }
 
@@ -161,10 +177,16 @@ export class CodexClient {
         const p = this.pending.get(msg.id)!;
         this.pending.delete(msg.id);
         if (msg.error && typeof msg.error === "object") {
+          logWarn("codex-client", "rpc error response", {
+            id: msg.id,
+            message:
+              (msg.error as { message?: string }).message ?? "rpc error",
+          });
           p.reject(
             new Error((msg.error as { message?: string }).message ?? "rpc error")
           );
         } else {
+          logDebug("codex-client", "rpc response", { id: msg.id });
           p.resolve(msg.result);
         }
         continue;
@@ -172,6 +194,7 @@ export class CodexClient {
 
       // Server notification
       if (typeof msg.method === "string") {
+        logDebug("codex-client", "notification", { method: msg.method });
         const notification: Notification = {
           method: msg.method,
           params: msg.params,

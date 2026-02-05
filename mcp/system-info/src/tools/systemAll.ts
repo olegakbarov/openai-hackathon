@@ -72,12 +72,12 @@ export default async function systemAll(args: InferSchema<typeof schema>) {
   const collectors = filterCollectors(baseCollectors, include, exclude);
   const { data, errors } = await collectSections(collectors);
 
-  return {
+  return JSON.stringify({
     collectedAt: new Date().toISOString(),
     host: buildHostInfo(),
     sections: data,
     errors,
-  };
+  });
 }
 
 export { schema };

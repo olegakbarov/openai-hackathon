@@ -47,21 +47,19 @@ export default async function systemOverview(args: InferSchema<typeof schema>) {
     disks,
   };
 
-  if (args.format === "raw") return raw;
+  if (args.format === "raw") return JSON.stringify(raw);
 
   const diskLines = disks
     .map((d) => `  ${d.mount}: ${formatPercent(d.use)} of ${formatBytes(d.size)}`)
     .join("\n");
 
-  return {
-    summary: [
-      `Host: ${raw.hostname} (${raw.platform}/${raw.arch})`,
-      `Uptime: ${formatUptime(raw.uptime)}`,
-      `CPU load: ${formatPercent(cpuLoad)}`,
-      `Memory: ${formatPercent(memPercent)} (${formatBytes(mem.used)} / ${formatBytes(mem.total)})`,
-      `Disks:\n${diskLines}`,
-    ].join("\n"),
-  };
+  return [
+    `Host: ${raw.hostname} (${raw.platform}/${raw.arch})`,
+    `Uptime: ${formatUptime(raw.uptime)}`,
+    `CPU load: ${formatPercent(cpuLoad)}`,
+    `Memory: ${formatPercent(memPercent)} (${formatBytes(mem.used)} / ${formatBytes(mem.total)})`,
+    `Disks:\n${diskLines}`,
+  ].join("\n");
 }
 
 export { schema };

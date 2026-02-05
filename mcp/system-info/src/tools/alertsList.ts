@@ -18,18 +18,18 @@ export default async function alertsList(
   const rules = alertEngine.listRules();
 
   if (rules.length === 0) {
-    return { summary: "No alert rules configured." };
+    return "No alert rules configured.";
   }
 
   if (args.format === "raw") {
-    return { rules };
+    return JSON.stringify({ rules });
   }
 
   const lines = rules.map(
     (r: AlertRule) => `#${r.id}: ${r.label} (${r.metric} ${r.comparator} ${r.threshold})`
   );
 
-  return { summary: lines.join("\n") };
+  return lines.join("\n");
 }
 
 export { schema };

@@ -8,9 +8,11 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsx src/main.ts",
+    "dev:watch": "nodemon --watch src --ext ts,js,json --signal SIGTERM --exec \"tsx src/main.ts\" --",
     "start": "node dist/main.js"
   },
   "devDependencies": {
+    "nodemon": "^3.1.10",
     "typescript": "^5.7.0",
     "tsx": "^4.19.0",
     "@types/node": "^22.0.0"

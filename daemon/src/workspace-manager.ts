@@ -9,6 +9,7 @@ import type {
   WorkspaceSettings,
 } from "./types.js";
 import { newId, sanitizeBranch, uniqueName, workspaceName } from "./util.js";
+import { logDebug, logInfo } from "./logger.js";
 
 const WORKSPACES_FILE = "workspaces.json";
 
@@ -40,6 +41,9 @@ export class WorkspaceManager implements IWorkspaceManager {
       entry.connected = false;
       this.workspaces.set(entry.id, entry);
     }
+    logInfo("workspace-manager", "loaded workspaces", {
+      count: this.workspaces.size,
+    });
   }
 
   /**
@@ -102,6 +106,11 @@ export class WorkspaceManager implements IWorkspaceManager {
 
     this.workspaces.set(entry.id, entry);
     await this.save();
+    logInfo("workspace-manager", "workspace added", {
+      id: entry.id,
+      path: entry.path,
+      kind: entry.kind,
+    });
     return entry;
   }
 
@@ -144,6 +153,10 @@ export class WorkspaceManager implements IWorkspaceManager {
 
     this.workspaces.delete(id);
     await this.save();
+    logInfo("workspace-manager", "workspace removed", {
+      id,
+      kind: entry.kind,
+    });
   }
 
   /** Merge partial settings into an existing workspace entry. */
@@ -156,6 +169,10 @@ export class WorkspaceManager implements IWorkspaceManager {
 
     entry.settings = { ...entry.settings, ...settings };
     await this.save();
+    logDebug("workspace-manager", "workspace settings updated", {
+      id,
+      settings,
+    });
     return entry;
   }
 
@@ -169,6 +186,10 @@ export class WorkspaceManager implements IWorkspaceManager {
 
     entry.codex_bin = codexBin ?? null;
     await this.save();
+    logInfo("workspace-manager", "workspace codex bin updated", {
+      id,
+      codexBin: codexBin ?? null,
+    });
     return entry;
   }
 
@@ -224,6 +245,12 @@ export class WorkspaceManager implements IWorkspaceManager {
 
     this.workspaces.set(entry.id, entry);
     await this.save();
+    logInfo("workspace-manager", "worktree added", {
+      id: entry.id,
+      parentId,
+      branch,
+      path: entry.path,
+    });
     return entry;
   }
 
@@ -237,6 +264,7 @@ export class WorkspaceManager implements IWorkspaceManager {
 
     this.workspaces.delete(id);
     await this.save();
+    logInfo("workspace-manager", "worktree removed", { id });
   }
 
   /** Rename a worktree entry (update branch and derived name). */
@@ -253,6 +281,7 @@ export class WorkspaceManager implements IWorkspaceManager {
     entry.worktree = { branch };
     entry.name = workspaceName(branch);
     await this.save();
+    logInfo("workspace-manager", "worktree renamed", { id, branch });
     return entry;
   }
 
@@ -280,6 +309,10 @@ export class WorkspaceManager implements IWorkspaceManager {
     const entry = this.workspaces.get(id);
     if (entry) {
       entry.connected = connected;
+      logDebug("workspace-manager", "workspace connection updated", {
+        id,
+        connected,
+      });
     }
   }
 
