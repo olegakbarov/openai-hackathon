@@ -1,0 +1,4 @@
+interface:
+  display_name: "XMCP"
+  short_description: "Build MCP servers with xmcp"
+  default_prompt: "Help me build or debug an xmcp server."

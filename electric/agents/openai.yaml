@@ -1,0 +1,4 @@
+interface:
+  display_name: "ElectricSQL + TanStack DB"
+  short_description: "Local-first apps with Electric and TanStack DB"
+  default_prompt: "Help me build a local-first app with Electric and TanStack DB."

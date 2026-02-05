@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex JSON-RPC Daemon"
+  short_description: "Implement the Codex remote backend JSON-RPC spec"
+  default_prompt: "Help me implement the Codex remote backend daemon and client per the TypeScript spec."
