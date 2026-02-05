@@ -5,7 +5,7 @@ import type { ComponentProps, HTMLAttributes } from "react";
 import { Badge } from "app/components/ui/badge";
 import { Button } from "app/components/ui/button";
 import { Switch } from "app/components/ui/switch";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import {
   createContext,

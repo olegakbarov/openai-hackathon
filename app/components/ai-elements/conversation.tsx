@@ -3,7 +3,7 @@
 import type { ComponentProps } from "react";
 
 import { Button } from "app/components/ui/button";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
 import { useCallback } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";

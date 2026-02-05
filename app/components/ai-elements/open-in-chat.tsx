@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "app/components/ui/dropdown-menu";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   ChevronDownIcon,
   ExternalLinkIcon,

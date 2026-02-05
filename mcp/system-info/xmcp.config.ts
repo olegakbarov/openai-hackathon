@@ -11,8 +11,7 @@ const config: XmcpConfig = {
   stdio: true,
   paths: {
     tools: "src/tools",
-    prompts: false,
-    resources: false
+    prompts: "src/prompts"
   }
 };
 

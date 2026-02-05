@@ -9,7 +9,7 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "app/components/ui/input-group";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import {
   createContext,

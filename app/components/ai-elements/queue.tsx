@@ -9,7 +9,7 @@ import {
   CollapsibleTrigger,
 } from "app/components/ui/collapsible";
 import { ScrollArea } from "app/components/ui/scroll-area";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
 
 export interface QueueMessagePart {

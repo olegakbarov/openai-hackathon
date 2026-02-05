@@ -22,7 +22,7 @@ import {
   DialogTrigger,
 } from "app/components/ui/dialog";
 import { Spinner } from "app/components/ui/spinner";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   CircleSmallIcon,
   MarsIcon,

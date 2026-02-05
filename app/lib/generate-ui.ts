@@ -11,7 +11,41 @@ import { catalogPrompt } from "./catalog";
 const CODEX_HOST = process.env.CODEX_DAEMON_HOST ?? "127.0.0.1";
 const CODEX_PORT = Number(process.env.CODEX_DAEMON_PORT ?? "4732");
 const CODEX_TOKEN = process.env.CODEX_DAEMON_TOKEN;
-const CODEX_WORKSPACE_ID = process.env.CODEX_WORKSPACE_ID ?? "";
+const CODEX_WORKSPACE_PATH = process.env.CODEX_WORKSPACE_PATH ?? process.cwd();
+
+/** Cached workspace ID — resolved once on first request. */
+let _cachedWorkspaceId: string | null = null;
+
+/**
+ * Resolve a workspace ID from the daemon. Uses CODEX_WORKSPACE_ID env if set,
+ * otherwise lists existing workspaces or auto-creates one for CODEX_WORKSPACE_PATH.
+ */
+async function resolveWorkspaceId(client: CodexClient): Promise<string> {
+  // Explicit ID from env always wins
+  const envId = process.env.CODEX_WORKSPACE_ID;
+  if (envId) return envId;
+
+  // Return cached ID if we already resolved one
+  if (_cachedWorkspaceId) return _cachedWorkspaceId;
+
+  // Try to find an existing workspace for our path
+  const workspaces = (await client.call("list_workspaces", {})) as Array<{
+    id: string;
+    path: string;
+  }>;
+  const match = workspaces.find((w) => w.path === CODEX_WORKSPACE_PATH);
+  if (match) {
+    _cachedWorkspaceId = match.id;
+    return match.id;
+  }
+
+  // None found — create one
+  const created = (await client.call("add_workspace", {
+    path: CODEX_WORKSPACE_PATH,
+  })) as { id: string };
+  _cachedWorkspaceId = created.id;
+  return created.id;
+}
 
 /**
  * System prompt injected into the Codex thread so the model
@@ -38,8 +72,14 @@ export const generateUI = createServerFn({ method: "POST" })
     try {
       await client.connect(CODEX_HOST, CODEX_PORT, CODEX_TOKEN);
 
+      // Resolve workspace (auto-provision if needed)
+      const workspaceId = await resolveWorkspaceId(client);
+
+      // Ensure the workspace has a live codex app-server session
+      await client.call("connect_workspace", { id: workspaceId });
+
       // Start a fresh thread
-      const { threadId } = await client.startThread(CODEX_WORKSPACE_ID);
+      const { threadId } = await client.startThread(workspaceId);
 
       // Collect text chunks from app-server-event notifications
       let textAccumulator = "";
@@ -71,7 +111,7 @@ export const generateUI = createServerFn({ method: "POST" })
 
       // Send the user message (the system instruction + query)
       const message = `${SYSTEM_INSTRUCTION}\n\n---\nUser request: ${data.query}`;
-      await client.sendMessage(CODEX_WORKSPACE_ID, threadId, message);
+      await client.sendMessage(workspaceId, threadId, message);
 
       // Wait for the turn to complete (poll with timeout)
       const deadline = Date.now() + 120_000; // 2 minutes

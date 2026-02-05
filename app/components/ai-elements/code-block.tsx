@@ -16,7 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "app/components/ui/select";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import {
   createContext,
@@ -522,7 +522,6 @@ export const CodeBlockLanguageSelectorTrigger = ({
       "h-7 border-none bg-transparent px-2 text-xs shadow-none",
       className
     )}
-    size="sm"
     {...props}
   />
 );

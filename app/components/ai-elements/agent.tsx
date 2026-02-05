@@ -10,7 +10,7 @@ import {
   AccordionTrigger,
 } from "app/components/ui/accordion";
 import { Badge } from "app/components/ui/badge";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { BotIcon } from "lucide-react";
 import { memo } from "react";
 

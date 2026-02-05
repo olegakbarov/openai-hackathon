@@ -16,7 +16,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "app/components/ui/popover";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { ChevronsUpDownIcon } from "lucide-react";
 import {
   createContext,

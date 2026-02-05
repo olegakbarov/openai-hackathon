@@ -9,7 +9,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "app/components/ui/hover-card";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   FileTextIcon,
   GlobeIcon,

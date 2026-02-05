@@ -10,7 +10,7 @@ import {
   HoverCardTrigger,
 } from "app/components/ui/hover-card";
 import { Progress } from "app/components/ui/progress";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { createContext, useContext, useMemo } from "react";
 import { getUsage } from "tokenlens";
 

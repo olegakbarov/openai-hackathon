@@ -3,7 +3,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import type { TProps as JsxParserProps } from "react-jsx-parser";
 
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { AlertCircle } from "lucide-react";
 import {
   createContext,
@@ -101,7 +101,7 @@ const completeJsxTag = (code: string) => {
     result +
     stack
       .toReversed()
-      .map((tag) => `</${tag}>`)
+      .map((tag: string) => `</${tag}>`)
       .join("")
   );
 };

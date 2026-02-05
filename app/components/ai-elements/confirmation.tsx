@@ -5,7 +5,7 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { Alert, AlertDescription } from "app/components/ui/alert";
 import { Button } from "app/components/ui/button";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { createContext, useContext } from "react";
 
 type ToolUIPartApproval =

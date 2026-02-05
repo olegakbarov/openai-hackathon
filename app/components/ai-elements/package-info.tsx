@@ -3,7 +3,7 @@
 import type { HTMLAttributes } from "react";
 
 import { Badge } from "app/components/ui/badge";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { ArrowRightIcon, MinusIcon, PackageIcon, PlusIcon } from "lucide-react";
 import { createContext, useContext } from "react";
 

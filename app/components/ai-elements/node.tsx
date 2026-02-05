@@ -9,7 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "app/components/ui/card";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { Handle, Position } from "@xyflow/react";
 
 export type NodeProps = ComponentProps<typeof Card> & {

@@ -7,7 +7,7 @@ import {
   ScrollArea,
   ScrollBar,
 } from "app/components/ui/scroll-area";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { useCallback } from "react";
 
 export type SuggestionsProps = ComponentProps<typeof ScrollArea>;

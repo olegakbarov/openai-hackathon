@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { InferSchema, ToolMetadata } from "xmcp";
-import { alertEngine } from "../lib/alerts";
+import { alertEngine, type AlertRule } from "../lib/alerts";
 
 const schema = {
   format: z.enum(["raw", "summary"]).optional().default("summary"),
@@ -26,7 +26,7 @@ export default async function alertsList(
   }
 
   const lines = rules.map(
-    (r) => `#${r.id}: ${r.label} (${r.metric} ${r.comparator} ${r.threshold})`
+    (r: AlertRule) => `#${r.id}: ${r.label} (${r.metric} ${r.comparator} ${r.threshold})`
   );
 
   return { summary: lines.join("\n") };

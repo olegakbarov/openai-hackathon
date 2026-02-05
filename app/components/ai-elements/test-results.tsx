@@ -8,7 +8,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "app/components/ui/collapsible";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   CheckCircle2Icon,
   ChevronRightIcon,

@@ -54,7 +54,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "app/components/ui/tooltip";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   CornerDownLeftIcon,
   ImageIcon,

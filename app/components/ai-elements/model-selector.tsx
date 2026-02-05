@@ -17,7 +17,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "app/components/ui/dialog";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 
 export type ModelSelectorProps = ComponentProps<typeof Dialog>;
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { InferSchema, ToolMetadata } from "xmcp";
-import { alertEngine } from "../lib/alerts";
+import { alertEngine, type AlertStatus } from "../lib/alerts";
 import { metricHistory } from "../lib/history";
 
 const schema = {
@@ -31,7 +31,7 @@ export default async function alertsCheck(
     return { statuses };
   }
 
-  const lines = statuses.map((s) => {
+  const lines = statuses.map((s: AlertStatus) => {
     const prefix = s.breached ? "[BREACHED] " : "[OK]       ";
     return `${prefix}${s.message}`;
   });

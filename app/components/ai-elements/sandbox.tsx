@@ -14,7 +14,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "app/components/ui/tabs";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { ChevronDownIcon, Code } from "lucide-react";
 
 import { getStatusBadge } from "./tool";

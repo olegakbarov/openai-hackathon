@@ -11,7 +11,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "TanStack Start App" },
+      { title: "UI Generator — AI-Powered Interface Builder" },
     ],
     links: [{ rel: "stylesheet", href: appCss }],
   }),

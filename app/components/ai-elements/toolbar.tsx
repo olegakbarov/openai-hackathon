@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { NodeToolbar, Position } from "@xyflow/react";
 
 type ToolbarProps = ComponentProps<typeof NodeToolbar>;

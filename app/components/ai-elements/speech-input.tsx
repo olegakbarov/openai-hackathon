@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 
 import { Button } from "app/components/ui/button";
 import { Spinner } from "app/components/ui/spinner";
-import { cn } from "app/lib/utils";
+import { cn } from "@/lib/utils";
 import { MicIcon, SquareIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
