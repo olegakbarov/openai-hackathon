@@ -1,0 +1,18 @@
+{
+  "name": "codex-monitor-daemon",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "codex-monitor-daemon": "./dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/main.ts",
+    "start": "node dist/main.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "tsx": "^4.19.0",
+    "@types/node": "^22.0.0"
+  }
+}
