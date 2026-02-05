@@ -197,8 +197,9 @@ function buildDataDrivenInstruction(
   ctx: SystemContext,
   categories: string[]
 ): string {
-  const dataBlock = JSON.stringify(ctx, null, 2).slice(0, 20000);
-  const hasData = Object.entries(ctx).some(
+  const filteredCtx = filterContextForCategories(ctx, categories);
+  const dataBlock = JSON.stringify(filteredCtx, null, 2).slice(0, 20000);
+  const hasData = Object.entries(filteredCtx).some(
     ([key, value]) => key !== "fetchedAt" && value !== null
   );
 
@@ -241,7 +242,8 @@ function buildDataDrivenInstruction(
     "- Include CPU model/core counts if available",
     "- Show disk mounts with sizes/usage and I/O stats if present",
   "- Include network interfaces, IPs, and throughput if present",
-  "- If lowlevel data exists, show file descriptor usage, disk I/O wait times/percent, filesystem read/write rates, socket state counts (ESTABLISHED/TIME_WAIT), default route, and latency",
+  "- If lowlevelSummary exists, use it for FD usage, disk I/O wait, filesystem rates, socket states, default route, and latency (prefer summary over raw lowlevel sections)",
+  "- If lowlevelSummary is missing, fall back to lowlevel sections or show unavailable for that subsection only",
   "- Include top processes with PID/CPU/MEM when available",
     "- If Docker data exists, show running containers and resource usage",
     "- If hardware data exists, show GPU/display/battery details",
@@ -275,6 +277,32 @@ function buildDataDrivenInstruction(
     "",
     catalogPrompt,
   ].join("\n");
+}
+
+function filterContextForCategories(
+  ctx: SystemContext,
+  categories: string[]
+): SystemContext {
+  const keep = new Set(categories);
+  const lowlevelSummary = keep.has("lowlevel") ? ctx.lowlevelSummary : null;
+  const lowlevel =
+    keep.has("lowlevel") && !lowlevelSummary ? ctx.lowlevel : null;
+  return {
+    overview: keep.has("overview") ? ctx.overview : null,
+    alerts: keep.has("alerts") ? ctx.alerts : null,
+    topProcesses: keep.has("processes") ? ctx.topProcesses : null,
+    cpu: keep.has("cpu") ? ctx.cpu : null,
+    memory: keep.has("memory") ? ctx.memory : null,
+    lowlevelSummary,
+    lowlevel,
+    disk: keep.has("disk") ? ctx.disk : null,
+    network: keep.has("network") ? ctx.network : null,
+    hardware: keep.has("hardware") ? ctx.hardware : null,
+    docker: keep.has("docker") ? ctx.docker : null,
+    processes: keep.has("processes") ? ctx.processes : null,
+    workspace: ctx.workspace,
+    fetchedAt: ctx.fetchedAt,
+  };
 }
 
 /**

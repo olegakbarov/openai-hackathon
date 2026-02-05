@@ -114,6 +114,26 @@ export function detectIntent(query: string): IntentResult {
     }
   }
 
+  const hasDisk =
+    lower.includes("disk") ||
+    lower.includes("storage") ||
+    lower.includes("filesystem");
+  const hasDiskIoSignal =
+    /\bi\/o\b/.test(lower) ||
+    /\bio\b/.test(lower) ||
+    /\biops\b/.test(lower) ||
+    /io rate/.test(lower) ||
+    /i\/o rate/.test(lower) ||
+    /io wait/.test(lower) ||
+    /read\/write/.test(lower) ||
+    /reads\/writes/.test(lower) ||
+    /read per sec/.test(lower) ||
+    /write per sec/.test(lower) ||
+    /latency/.test(lower);
+  if (hasDisk && hasDiskIoSignal) {
+    categories.add("lowlevel");
+  }
+
   const needsSystemData = categories.size > 0;
   return { needsSystemData, categories: Array.from(categories) };
 }

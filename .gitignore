@@ -13,3 +13,4 @@ app/routeTree.gen.ts
 .env
 .logs
 .codexmonitor
+__pycache__/

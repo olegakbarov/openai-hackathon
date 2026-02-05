@@ -45,6 +45,8 @@ import {
   BellIcon,
   LayoutDashboardIcon,
   PlugIcon,
+  SunIcon,
+  MoonIcon,
 } from "lucide-react";
 
 export const Route = createFileRoute("/")({
@@ -209,45 +211,6 @@ const actionHandlers: Record<
 // Suggestions
 // ---------------------------------------------------------------------------
 
-const CAPABILITIES = [
-  {
-    icon: CpuIcon,
-    title: "CPU & Load",
-    desc: "Cores, temperature, speed",
-    query: "Show detailed CPU information",
-  },
-  {
-    icon: MemoryStickIcon,
-    title: "Memory & Swap",
-    desc: "Usage, DIMM layout",
-    query: "Show memory usage breakdown",
-  },
-  {
-    icon: HardDriveIcon,
-    title: "Disk & Storage",
-    desc: "Mounts, I/O, free space",
-    query: "How much disk space do I have left?",
-  },
-  {
-    icon: NetworkIcon,
-    title: "Network",
-    desc: "Interfaces, throughput",
-    query: "What's the network throughput right now?",
-  },
-  {
-    icon: ActivityIcon,
-    title: "Processes",
-    desc: "Top by CPU or memory",
-    query: "Which processes are using the most CPU?",
-  },
-  {
-    icon: ContainerIcon,
-    title: "Docker",
-    desc: "Containers, images, stats",
-    query: "Are any Docker containers running?",
-  },
-];
-
 const SUGGESTIONS = [
   "Show me a system overview",
   "Which processes are using the most CPU?",
@@ -257,9 +220,14 @@ const SUGGESTIONS = [
 
 const LOW_LEVEL_ASKS = [
   "Are we close to file descriptor limits?",
+  "How many open files vs max right now?",
   "Is disk slowdown due to I/O wait or throughput?",
   "Show disk I/O wait times and percentages.",
+  "What's the disk I/O rate (reads/writes per sec)?",
+  "Are filesystem reads/writes spiking right now?",
   "Do we have a TIME_WAIT socket storm?",
+  "Show socket states by count.",
+  "Are there too many established connections?",
   "What's the default network interface and gateway?",
   "What's our current network latency to 1.1.1.1?",
   "Show filesystem read/write rates right now.",
@@ -422,48 +390,30 @@ function Home() {
               {/* Empty state — no entry selected */}
               {!activeEntry && (
                 <div className="flex h-full flex-col items-center justify-center">
-                  <div className="flex size-16 items-center justify-center rounded-full bg-muted">
-                    <ActivityIcon className="size-6 text-muted-foreground" />
-                  </div>
-                  <div className="mt-3 space-y-1 text-center">
-                    <h2 className="text-lg font-semibold">System Monitor</h2>
-                    <p className="max-w-md text-xs text-muted-foreground">
-                      Live system metrics as visual dashboards — powered by MCP
-                      tools
-                    </p>
-                  </div>
-                  <div className="mt-6 grid max-w-lg grid-cols-2 gap-2">
-                    {CAPABILITIES.map((cap) => (
-                      <button
-                        key={cap.title}
-                        onClick={() => generate(cap.query)}
-                        className="flex items-start gap-3 rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent"
-                      >
-                        <cap.icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                        <div>
-                          <p className="text-sm font-medium">{cap.title}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {cap.desc}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-6 flex max-w-2xl flex-col items-center gap-2 text-center">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      Low-level quick asks
-                    </span>
+                  <div className="flex w-full max-w-3xl flex-col items-center gap-6 text-center">
+                    <div className="flex flex-col items-center gap-2">
+                      <div className="flex size-16 items-center justify-center rounded-full bg-muted">
+                        <ActivityIcon className="size-6 text-muted-foreground" />
+                      </div>
+                      <h2 className="text-lg font-semibold">System Monitor</h2>
+                      <p className="max-w-md text-xs text-muted-foreground">
+                        Live system metrics as visual dashboards — powered by MCP
+                        tools
+                      </p>
+                    </div>
+
                     <div className="flex flex-wrap justify-center gap-2">
                       {LOW_LEVEL_ASKS.map((ask) => (
                         <button
                           key={ask}
                           onClick={() => generate(ask)}
-                          className="rounded-full border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          className="rounded-full border bg-background px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                         >
                           {ask}
                         </button>
                       ))}
                     </div>
+
                   </div>
                 </div>
               )}
@@ -519,6 +469,21 @@ function Home() {
 
           {/* ─── Chat Sidebar (1/4) ─── */}
           <div className="flex w-80 flex-col border-l bg-background">
+            {/* Sidebar header */}
+            <div className="flex items-center justify-between border-b px-4 py-3">
+              <div className="flex items-center gap-2">
+                <ActivityIcon className="size-4 text-primary" />
+                <span className="text-sm font-semibold">System Monitor</span>
+              </div>
+              <button
+                onClick={() => document.documentElement.classList.toggle("dark")}
+                className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                aria-label="Toggle dark mode"
+              >
+                <SunIcon className="size-4 dark:hidden" />
+                <MoonIcon className="hidden size-4 dark:block" />
+              </button>
+            </div>
             {/* Chat history */}
             <div className="flex-1 overflow-auto px-3 py-4">
               {history.length === 0 && (

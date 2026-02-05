@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import type { ComponentRegistry } from "@json-render/react";
 
 import { Button } from "@/components/ui/button";
@@ -115,14 +116,14 @@ function BoundSelect({
 
 export const registry: ComponentRegistry = {
   Card: ({ element, children }) => (
-    <div className="space-y-3">
+    <div className="rounded-lg border bg-card p-5 shadow-sm space-y-4">
       <div>
-        <h3 className="text-lg font-semibold">{element.props.title}</h3>
+        <h3 className="text-lg font-semibold tracking-tight">{element.props.title}</h3>
         {element.props.description && (
-          <p className="text-sm text-muted-foreground">{element.props.description}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{element.props.description}</p>
         )}
       </div>
-      <div className="space-y-2">{children}</div>
+      <div className="space-y-3">{children}</div>
     </div>
   ),
 
@@ -224,7 +225,13 @@ export const registry: ComponentRegistry = {
         </TableHeader>
         <TableBody>
           {rows.map((row: Record<string, unknown>, i: number) => (
-            <TableRow key={i}>
+            <TableRow
+              key={i}
+              className={cn(
+                "transition-colors hover:bg-muted/50",
+                i % 2 === 1 && "bg-muted/25",
+              )}
+            >
               {columns.map((col: { header: string; accessor: string }) => (
                 <TableCell key={col.accessor}>
                   {renderCell(row[col.accessor])}
@@ -243,6 +250,12 @@ export const registry: ComponentRegistry = {
 
   Progress: ({ element }) => {
     const { label, value, color } = element.props;
+    // Animate from 0 on mount
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => {
+      const id = requestAnimationFrame(() => setMounted(true));
+      return () => cancelAnimationFrame(id);
+    }, []);
     const colorClass =
       color === "success"
         ? "[&>div]:bg-green-500"
@@ -255,9 +268,12 @@ export const registry: ComponentRegistry = {
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-sm">
           <span className="text-muted-foreground">{label}</span>
-          <span className="font-medium">{Math.round(value)}%</span>
+          <span className="font-medium tabular-nums">{Math.round(value)}%</span>
         </div>
-        <Progress value={value} className={cn("h-2", colorClass)} />
+        <Progress
+          value={mounted ? value : 0}
+          className={cn("h-2 [&>div]:transition-transform [&>div]:duration-700 [&>div]:ease-out", colorClass)}
+        />
       </div>
     );
   },
@@ -282,22 +298,26 @@ export const registry: ComponentRegistry = {
   Stat: ({ element }) => {
     const { label, value, description, trend } = element.props;
     return (
-      <div className="py-2">
-        <p className="text-sm text-muted-foreground">{label}</p>
-        <div className="mt-1 flex items-center gap-2">
-          <span className="text-2xl font-bold">{value}</span>
+      <div className="rounded-md border bg-muted/40 px-4 py-3">
+        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
+        <div className="mt-1.5 flex items-baseline gap-2">
+          <span className="text-2xl font-bold tabular-nums">{value}</span>
           {trend === "up" && (
-            <TrendingUpIcon className="size-4 text-green-500" />
+            <span className="flex items-center gap-0.5 text-xs font-medium text-green-600 dark:text-green-400">
+              <TrendingUpIcon className="size-3.5" />
+            </span>
           )}
           {trend === "down" && (
-            <TrendingDownIcon className="size-4 text-red-500" />
+            <span className="flex items-center gap-0.5 text-xs font-medium text-red-600 dark:text-red-400">
+              <TrendingDownIcon className="size-3.5" />
+            </span>
           )}
           {trend === "flat" && (
-            <MinusIcon className="size-4 text-muted-foreground" />
+            <MinusIcon className="size-3.5 text-muted-foreground" />
           )}
         </div>
         {description && (
-          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">{description}</p>
         )}
       </div>
     );

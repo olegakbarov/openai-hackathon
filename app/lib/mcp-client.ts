@@ -49,6 +49,7 @@ export interface SystemContext {
   disk: Record<string, unknown> | null;
   network: Record<string, unknown> | null;
   lowlevel: Record<string, unknown> | null;
+  lowlevelSummary: Record<string, unknown> | null;
   hardware: Record<string, unknown> | null;
   docker: Record<string, unknown> | null;
   processes: Record<string, unknown> | null;
@@ -238,6 +239,8 @@ export async function fetchSystemContext(): Promise<SystemContext> {
     docker: dockerResult.status,
     processes: processesResult.status,
   });
+  const lowlevel = extractField(lowlevelResult, "lowlevel");
+  const lowlevelSummary = buildLowlevelSummary(lowlevel);
   return {
     overview: extractField(overviewResult, "overview"),
     alerts: extractField(alertsResult, "alerts"),
@@ -246,11 +249,120 @@ export async function fetchSystemContext(): Promise<SystemContext> {
     memory: extractField(memoryResult, "memory"),
     disk: extractField(diskResult, "disk"),
     network: extractField(networkResult, "network"),
-    lowlevel: extractField(lowlevelResult, "lowlevel"),
+    lowlevel,
+    lowlevelSummary,
     hardware: extractField(hardwareResult, "hardware"),
     docker: extractField(dockerResult, "docker"),
     processes: extractField(processesResult, "processes"),
     workspace: { path: process.cwd() },
     fetchedAt: new Date().toISOString(),
   };
+}
+
+function buildLowlevelSummary(
+  lowlevel: Record<string, unknown> | null
+): Record<string, unknown> | null {
+  if (!lowlevel) return null;
+  const sections = lowlevel.sections as Record<string, unknown> | undefined;
+  if (!sections || typeof sections !== "object") return null;
+
+  const openFiles = sections.fsOpenFiles as
+    | { max?: number; allocated?: number; available?: number }
+    | undefined;
+  const fsStats = sections.fsStats as
+    | {
+        rx?: number;
+        wx?: number;
+        tx?: number;
+        rx_sec?: number | null;
+        wx_sec?: number | null;
+        tx_sec?: number | null;
+      }
+    | undefined;
+  const disksIO = sections.disksIO as
+    | {
+        rIO?: number;
+        wIO?: number;
+        tIO?: number;
+        rIO_sec?: number | null;
+        wIO_sec?: number | null;
+        tIO_sec?: number | null;
+        rWaitTime?: number;
+        wWaitTime?: number;
+        tWaitTime?: number;
+        rWaitPercent?: number | null;
+        wWaitPercent?: number | null;
+        tWaitPercent?: number | null;
+      }
+    | undefined;
+  const connections = sections.networkConnections as
+    | Array<{ state?: string | null }>
+    | undefined;
+
+  const summary: Record<string, unknown> = {};
+
+  if (openFiles && typeof openFiles.max === "number") {
+    const usedPct =
+      openFiles.max > 0 && typeof openFiles.allocated === "number"
+        ? (openFiles.allocated / openFiles.max) * 100
+        : null;
+    summary.openFiles = {
+      max: openFiles.max,
+      allocated: openFiles.allocated ?? null,
+      available: openFiles.available ?? null,
+      usedPercent: usedPct,
+    };
+  }
+
+  if (fsStats) {
+    summary.fsIO = {
+      readBytes: fsStats.rx ?? null,
+      writeBytes: fsStats.wx ?? null,
+      totalBytes: fsStats.tx ?? null,
+      readPerSec: fsStats.rx_sec ?? null,
+      writePerSec: fsStats.wx_sec ?? null,
+      totalPerSec: fsStats.tx_sec ?? null,
+    };
+  }
+
+  if (disksIO) {
+    summary.diskIO = {
+      reads: disksIO.rIO ?? null,
+      writes: disksIO.wIO ?? null,
+      total: disksIO.tIO ?? null,
+      readPerSec: disksIO.rIO_sec ?? null,
+      writePerSec: disksIO.wIO_sec ?? null,
+      totalPerSec: disksIO.tIO_sec ?? null,
+      waitMs: disksIO.tWaitTime ?? null,
+      waitPercent: disksIO.tWaitPercent ?? null,
+    };
+  }
+
+  if (Array.isArray(connections)) {
+    const counts: Record<string, number> = {};
+    for (const conn of connections) {
+      const state = String(conn.state ?? "UNKNOWN");
+      counts[state] = (counts[state] ?? 0) + 1;
+    }
+    summary.socketStates = {
+      total: connections.length,
+      states: counts,
+    };
+  }
+
+  const iface = sections.networkInterfaceDefault as string | undefined;
+  const gateway = sections.networkGatewayDefault as string | undefined;
+  if (iface || gateway) {
+    summary.defaultRoute = {
+      interface: iface ?? null,
+      gateway: gateway ?? null,
+    };
+  }
+
+  const latency = sections.inetLatency as number | undefined;
+  if (typeof latency === "number" && Number.isFinite(latency)) {
+    summary.latencyMs = latency;
+  }
+
+  return Object.keys(summary).length > 0 ? summary : null;
 }
