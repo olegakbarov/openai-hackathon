@@ -48,9 +48,11 @@ export interface SystemContext {
   memory: Record<string, unknown> | null;
   disk: Record<string, unknown> | null;
   network: Record<string, unknown> | null;
+  lowlevel: Record<string, unknown> | null;
   hardware: Record<string, unknown> | null;
   docker: Record<string, unknown> | null;
   processes: Record<string, unknown> | null;
+  workspace: { path: string };
   fetchedAt: string;
 }
 
@@ -204,6 +206,7 @@ export async function fetchSystemContext(): Promise<SystemContext> {
     memoryResult,
     diskResult,
     networkResult,
+    lowlevelResult,
     hardwareResult,
     dockerResult,
     processesResult,
@@ -215,6 +218,7 @@ export async function fetchSystemContext(): Promise<SystemContext> {
     callTool("system.memory", { format: "raw" }),
     callTool("system.disk", { format: "raw" }),
     callTool("system.network", { format: "raw", maxConnections: 200 }),
+    callTool("system.lowlevel", { format: "raw", maxConnections: 200 }),
     callTool("system.hardware", { format: "raw" }),
     callTool("system.docker", { format: "raw" }),
     callTool("system.processes", { sortBy: "cpu", maxProcesses: 50, format: "raw" }),
@@ -229,6 +233,7 @@ export async function fetchSystemContext(): Promise<SystemContext> {
     memory: memoryResult.status,
     disk: diskResult.status,
     network: networkResult.status,
+    lowlevel: lowlevelResult.status,
     hardware: hardwareResult.status,
     docker: dockerResult.status,
     processes: processesResult.status,
@@ -241,9 +246,11 @@ export async function fetchSystemContext(): Promise<SystemContext> {
     memory: extractField(memoryResult, "memory"),
     disk: extractField(diskResult, "disk"),
     network: extractField(networkResult, "network"),
+    lowlevel: extractField(lowlevelResult, "lowlevel"),
     hardware: extractField(hardwareResult, "hardware"),
     docker: extractField(dockerResult, "docker"),
     processes: extractField(processesResult, "processes"),
+    workspace: { path: process.cwd() },
     fetchedAt: new Date().toISOString(),
   };
 }

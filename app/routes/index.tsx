@@ -5,8 +5,17 @@ import { Renderer, JSONUIProvider } from "@json-render/react";
 import { registry } from "@/lib/registry";
 import { generateUI } from "@/lib/generate-ui";
 import type { ProgressStep, GenerateUIResult } from "@/lib/generate-ui";
+import {
+  killProcess,
+  openFolder,
+  openFile,
+  revealPath,
+  openUrl,
+  setAlertRule,
+} from "@/lib/system-actions";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import {
   PromptInput,
@@ -104,6 +113,96 @@ const actionHandlers: Record<
   refresh: () => {
     window.location.reload();
   },
+  killProcess: async (params) => {
+    const pid = Number(params.pid);
+    if (!Number.isInteger(pid)) {
+      console.warn("[action:killProcess] invalid pid", params);
+      return;
+    }
+    const signal =
+      typeof params.signal === "string" ? params.signal : undefined;
+    const ok = window.confirm(`Terminate process ${pid}?`);
+    if (!ok) return;
+    try {
+      const result = await killProcess({
+        data: { pid, signal },
+      });
+      console.log("[action:killProcess]", result);
+    } catch (err) {
+      console.error("[action:killProcess] failed", err);
+    }
+  },
+  openFolder: async (params) => {
+    const path = typeof params.path === "string" ? params.path : "";
+    if (!path) {
+      console.warn("[action:openFolder] missing path", params);
+      return;
+    }
+    try {
+      const result = await openFolder({ data: { path } });
+      console.log("[action:openFolder]", result);
+    } catch (err) {
+      console.error("[action:openFolder] failed", err);
+    }
+  },
+  openFile: async (params) => {
+    const path = typeof params.path === "string" ? params.path : "";
+    if (!path) {
+      console.warn("[action:openFile] missing path", params);
+      return;
+    }
+    try {
+      const result = await openFile({ data: { path } });
+      console.log("[action:openFile]", result);
+    } catch (err) {
+      console.error("[action:openFile] failed", err);
+    }
+  },
+  revealPath: async (params) => {
+    const path = typeof params.path === "string" ? params.path : "";
+    if (!path) {
+      console.warn("[action:revealPath] missing path", params);
+      return;
+    }
+    try {
+      const result = await revealPath({ data: { path } });
+      console.log("[action:revealPath]", result);
+    } catch (err) {
+      console.error("[action:revealPath] failed", err);
+    }
+  },
+  openUrl: async (params) => {
+    const url = typeof params.url === "string" ? params.url : "";
+    if (!url) {
+      console.warn("[action:openUrl] missing url", params);
+      return;
+    }
+    try {
+      const result = await openUrl({ data: { url } });
+      console.log("[action:openUrl]", result);
+    } catch (err) {
+      console.error("[action:openUrl] failed", err);
+    }
+  },
+  setAlertRule: async (params) => {
+    const metric = typeof params.metric === "string" ? params.metric : "";
+    const comparator =
+      typeof params.comparator === "string" ? params.comparator : "";
+    const threshold = Number(params.threshold);
+    if (!metric || !comparator || !Number.isFinite(threshold)) {
+      console.warn("[action:setAlertRule] invalid params", params);
+      return;
+    }
+    const label = typeof params.label === "string" ? params.label : undefined;
+    try {
+      const result = await setAlertRule({
+        data: { metric, comparator, threshold, label },
+      });
+      console.log("[action:setAlertRule]", result);
+    } catch (err) {
+      console.error("[action:setAlertRule] failed", err);
+    }
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -154,6 +253,16 @@ const SUGGESTIONS = [
   "Which processes are using the most CPU?",
   "How much disk space do I have left?",
   "Show memory usage breakdown",
+];
+
+const LOW_LEVEL_ASKS = [
+  "Are we close to file descriptor limits?",
+  "Is disk slowdown due to I/O wait or throughput?",
+  "Show disk I/O wait times and percentages.",
+  "Do we have a TIME_WAIT socket storm?",
+  "What's the default network interface and gateway?",
+  "What's our current network latency to 1.1.1.1?",
+  "Show filesystem read/write rates right now.",
 ];
 
 // ---------------------------------------------------------------------------
@@ -340,18 +449,39 @@ function Home() {
                       </button>
                     ))}
                   </div>
+                  <div className="mt-6 flex max-w-2xl flex-col items-center gap-2 text-center">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Low-level quick asks
+                    </span>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {LOW_LEVEL_ASKS.map((ask) => (
+                        <button
+                          key={ask}
+                          onClick={() => generate(ask)}
+                          className="rounded-full border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          {ask}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
 
               {/* Loading state in content area */}
               {activeEntry?.loading && (
                 <div className="flex h-full flex-col items-center justify-center gap-4">
-                  <div className="flex size-12 items-center justify-center rounded-full bg-muted animate-pulse">
-                    <ActivityIcon className="size-5 text-muted-foreground" />
+                  <div className="flex size-20 items-center justify-center rounded-full bg-muted/60 ring-1 ring-primary/20 shadow-sm">
+                    <Spinner className="size-10 text-primary motion-reduce:animate-none" />
                   </div>
-                  <Shimmer className="text-sm font-medium" duration={1.5}>
-                    Building dashboard...
-                  </Shimmer>
+                  <div className="flex flex-col items-center gap-1">
+                    <Shimmer className="text-base font-semibold" duration={1.5}>
+                      Building dashboard...
+                    </Shimmer>
+                    <span className="text-xs text-muted-foreground">
+                      Fetching metrics and composing widgets
+                    </span>
+                  </div>
                 </div>
               )}
 

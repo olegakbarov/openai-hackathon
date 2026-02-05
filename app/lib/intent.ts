@@ -12,6 +12,7 @@ export type Category =
   | "memory"
   | "disk"
   | "network"
+  | "lowlevel"
   | "hardware"
   | "docker"
   | "processes"
@@ -42,6 +43,19 @@ const KEYWORD_MAP: Record<string, Category> = {
   ethernet: "network",
   throughput: "network",
   bandwidth: "network",
+
+  "file descriptor": "lowlevel",
+  "open files": "lowlevel",
+  fd: "lowlevel",
+  "io wait": "lowlevel",
+  "i/o wait": "lowlevel",
+  "time_wait": "lowlevel",
+  "time wait": "lowlevel",
+  socket: "lowlevel",
+  sockets: "lowlevel",
+  gateway: "lowlevel",
+  "default route": "lowlevel",
+  latency: "lowlevel",
 
   hardware: "hardware",
   gpu: "hardware",

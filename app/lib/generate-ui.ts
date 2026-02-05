@@ -131,7 +131,7 @@ const SPEC_JSON_SCHEMA = {
             type: {
               type: "string",
               description:
-                "Component name: Card, Stat, Progress, Table, Badge, Alert, Tabs, Button, Input, Label, Select, Separator",
+                "Component name: Card, Grid, Stat, Progress, Table, Badge, Alert, Tabs, Button, Input, Label, Select, Separator, BarChart, PieChart, AreaChart",
             },
             props: {
               type: "object",
@@ -170,8 +170,11 @@ const SPEC_FORMAT = [
   '{',
   '  "root": "main-card",',
   '  "elements": {',
-  '    "main-card": { "key": "main-card", "type": "Card", "props": { "title": "Status" }, "children": ["cpu-stat"], "parentKey": "" },',
-  '    "cpu-stat": { "key": "cpu-stat", "type": "Stat", "props": { "label": "CPU", "value": "42%" }, "children": [], "parentKey": "main-card" }',
+  '    "main-card": { "key": "main-card", "type": "Card", "props": { "title": "Status" }, "children": ["stats-grid"], "parentKey": "" },',
+  '    "stats-grid": { "key": "stats-grid", "type": "Grid", "props": { "columns": 3 }, "children": ["cpu-stat", "mem-stat", "uptime-stat"], "parentKey": "main-card" },',
+  '    "cpu-stat": { "key": "cpu-stat", "type": "Stat", "props": { "label": "CPU", "value": "42%" }, "children": [], "parentKey": "stats-grid" },',
+  '    "mem-stat": { "key": "mem-stat", "type": "Stat", "props": { "label": "Memory", "value": "8.2 GB" }, "children": [], "parentKey": "stats-grid" },',
+  '    "uptime-stat": { "key": "uptime-stat", "type": "Stat", "props": { "label": "Uptime", "value": "5d 4h" }, "children": [], "parentKey": "stats-grid" }',
   "  }",
   "}",
   "",
@@ -208,22 +211,55 @@ function buildDataDrivenInstruction(
     dataNote,
     "",
     "COMPONENT GUIDANCE:",
-    "- Stat: headline metrics (CPU load, memory percent, uptime) — show trend if meaningful",
+    "- Card: group related metrics into a titled section. Children stack vertically.",
+    "- Grid: arrange children in columns (props: columns 2|3|4). ALWAYS wrap multiple Stats or Progress bars in a Grid.",
+    "- Stat: single headline metric (label, value, trend, description). Place inside a Grid, not directly in a Card.",
     "- Progress: capacity bars (memory usage, disk usage) — use color: success (<60%), warning (60-85%), destructive (>85%)",
     "- Table: process lists, disk mounts, network interfaces",
     "- Badge: status indicators (variant \"default\" for OK, \"destructive\" for critical)",
     "- Alert: breached thresholds (variant \"destructive\")",
-    "- Card: group related metrics into sections",
     "- Tabs: organize multiple metric categories",
+    "- BarChart: compare values across categories. Props: { title?, data: [{name, value}], color?, layout?: \"vertical\"|\"horizontal\" }. Use for: CPU load per core, top processes by CPU/MEM, disk usage per mount, network throughput per interface. Use layout=\"horizontal\" when category names are long.",
+    "- PieChart: show composition/breakdown as a donut chart. Props: { title?, data: [{name, value}], colors?: string[] }. Use for: memory used vs available, disk space breakdown, CPU time split (user/system/idle).",
+    "- AreaChart: show distribution or magnitude. Props: { title?, data: [{name, value}], color? }. Use for: resource usage across categories, comparative magnitude.",
+    "",
+    "CHART USAGE RULES:",
+    "- Prefer charts over tables when showing fewer than 10 numeric comparisons",
+    "- Use BarChart when comparing discrete categories (e.g. 8 CPU cores)",
+    "- Use PieChart when showing parts of a whole (e.g. memory breakdown)",
+    "- Use AreaChart for smooth distributions across ordered categories",
+    "- Charts go directly inside a Card (they span full width like Tables)",
+    "- Place a Grid of Stats above charts for key summary numbers",
+    "",
+    "LAYOUT RULES:",
+    "- Structure: Card > Grid > [Stat, Stat, ...]. Never put Stat directly in Card — always use Grid between them.",
+    "- Use Grid columns=3 for 3+ stats, columns=2 for 2 stats, columns=4 for 4+ small stats.",
+    "- Tables, Progress bars, and Charts can go directly in a Card (they span full width).",
     "",
     "DETAIL GUIDANCE:",
     "- Use concrete numbers and units (e.g. \"3.2 GHz\", \"12.4 GB\", \"42%\", \"120 MB/s\")",
     "- Include CPU model/core counts if available",
     "- Show disk mounts with sizes/usage and I/O stats if present",
-    "- Include network interfaces, IPs, and throughput if present",
-    "- Include top processes with PID/CPU/MEM when available",
+  "- Include network interfaces, IPs, and throughput if present",
+  "- If lowlevel data exists, show file descriptor usage, disk I/O wait times/percent, filesystem read/write rates, socket state counts (ESTABLISHED/TIME_WAIT), default route, and latency",
+  "- Include top processes with PID/CPU/MEM when available",
     "- If Docker data exists, show running containers and resource usage",
     "- If hardware data exists, show GPU/display/battery details",
+    "",
+    "ACTIONS AVAILABLE:",
+    "- killProcess { pid, signal? } → use on Button.action to terminate a process",
+    "- openFolder { path } → use on Button.action to open a folder",
+    "- openFile { path } → open a file in the default app",
+    "- revealPath { path } → reveal a file or folder in the file manager",
+    "- openUrl { url } → open an http/https link in browser",
+    "- setAlertRule { metric, comparator, threshold, label? } → set a metric alert",
+    "Paths must be workspace-relative unless explicitly given in data.",
+    "Do not include confirm/onSuccess/onError fields in actions.",
+    "",
+    "TABLE ACTION CELLS:",
+    "For Table rows, you can set a cell value to an object:",
+    '{ "label": "Kill", "variant": "destructive", "action": { "name": "killProcess", "params": { "pid": 123 } } }',
+    "This renders a button in the table cell.",
     "",
     "RESPONSE FORMAT:",
     "Respond ONLY with a single JSON object matching the schema.",
@@ -254,18 +290,31 @@ const STATIC_INSTRUCTION = [
   SPEC_FORMAT,
   "",
   "Use these components to build the interface:",
-  "- Card: group related content with a title",
+  "- Card: group related content with a title (children stack vertically)",
+  "- Grid: arrange children in columns (props: columns 2|3|4). Use between Card and Stats.",
+  "- Stat: single headline metric (label, value, trend, description). Always place inside a Grid.",
+  "- Progress: progress bars with labels",
+  "- Table: data tables",
+  "- Badge: status indicators or tags",
+  "- Alert: callout messages",
+  "- Tabs: tabbed interfaces",
   "- Button: clickable actions",
   "- Input: text fields for user data entry",
   "- Label: text labels paired with inputs",
   "- Select: dropdown selectors",
-  "- Badge: status indicators or tags",
-  "- Alert: callout messages",
-  "- Tabs: tabbed interfaces",
-  "- Table: data tables",
   "- Separator: visual dividers",
-  "- Progress: progress bars with labels",
-  "- Stat: headline metric cards",
+  "- BarChart: compare values across categories. Props: { title?, data: [{name, value}], color?, layout? }",
+  "- PieChart: donut chart for composition/breakdown. Props: { title?, data: [{name, value}], colors? }",
+  "- AreaChart: filled area chart for distributions. Props: { title?, data: [{name, value}], color? }",
+  "",
+  "ACTIONS AVAILABLE:",
+  "- killProcess { pid, signal? } → use on Button.action to terminate a process",
+  "- openFolder { path } → use on Button.action to open a folder",
+  "- openFile { path } → open a file in the default app",
+  "- revealPath { path } → reveal a file or folder in the file manager",
+  "- openUrl { url } → open an http/https link in browser",
+  "- setAlertRule { metric, comparator, threshold, label? } → set a metric alert",
+  "Do not include confirm/onSuccess/onError fields in actions.",
   "",
   catalogPrompt,
 ].join("\n");
@@ -338,6 +387,7 @@ export const generateUI = createServerFn({ method: "POST" })
     let receivedText = false;
     let turnError: string | null = null;
     let lastEventMethod: string | null = null;
+    let systemContext: SystemContext | null = null;
 
     try {
       const connectStartedAt = Date.now();
@@ -524,6 +574,7 @@ export const generateUI = createServerFn({ method: "POST" })
       toolsCalled.push("mcp.fetch");
       const fetchStartedAt = Date.now();
       const ctx = await fetchSystemContext();
+      systemContext = ctx;
       logInfo("generate-ui", "system context fetched", {
         requestId,
         durationMs: Date.now() - fetchStartedAt,
@@ -716,7 +767,10 @@ export const generateUI = createServerFn({ method: "POST" })
 
       // Extract and validate JSON from the accumulated text
       try {
-        const spec = extractSpec(resolvedText);
+        let spec = extractSpec(resolvedText);
+        if (systemContext) {
+          spec = hydrateSpecWithSystemData(spec, systemContext);
+        }
         logInfo("generate-ui", "turn completed", {
           requestId,
           workspaceId,
@@ -854,6 +908,137 @@ function validateSpec(spec: Record<string, unknown>): Record<string, unknown> {
   }
 
   return spec;
+}
+
+const PROCESS_TABLE_COLUMNS = [
+  { header: "PID", accessor: "pid" },
+  { header: "Process", accessor: "name" },
+  { header: "CPU %", accessor: "cpu" },
+  { header: "MEM %", accessor: "mem" },
+  { header: "User", accessor: "user" },
+  { header: "State", accessor: "state" },
+  { header: "Action", accessor: "action" },
+];
+
+function hydrateSpecWithSystemData(
+  spec: Record<string, unknown>,
+  ctx: SystemContext
+): Record<string, unknown> {
+  const elements = spec.elements as Record<string, Record<string, unknown>> | undefined;
+  if (!elements || typeof elements !== "object") return spec;
+
+  const processRows = buildProcessRows(ctx);
+  if (!processRows || processRows.length === 0) return spec;
+
+  for (const el of Object.values(elements)) {
+    if (!el || el.type !== "Table") continue;
+    const props = el.props as Record<string, unknown> | undefined;
+    if (!props || typeof props !== "object") continue;
+    const columns = Array.isArray(props.columns) ? props.columns : null;
+    if (!columns || !isProcessTable(columns)) continue;
+    const rows = Array.isArray(props.rows) ? props.rows : [];
+    if (!tableNeedsRows(rows, columns)) continue;
+    props.columns = PROCESS_TABLE_COLUMNS;
+    props.rows = processRows;
+  }
+
+  return spec;
+}
+
+function buildProcessRows(ctx: SystemContext): Array<Record<string, unknown>> | null {
+  const fromProcesses = ctx.processes as Record<string, unknown> | null;
+  const fromTop = ctx.topProcesses as Record<string, unknown> | null;
+  const list =
+    (fromProcesses &&
+      Array.isArray(fromProcesses.list) &&
+      fromProcesses.list) ||
+    (fromTop && Array.isArray(fromTop.processes) && fromTop.processes) ||
+    null;
+  if (!list) return null;
+
+  return list.slice(0, 20).map((proc) => {
+    if (!proc || typeof proc !== "object") {
+      return { pid: "", name: "" };
+    }
+    const p = proc as Record<string, unknown>;
+    const pid = typeof p.pid === "number" ? p.pid : null;
+    return {
+      pid: pid ?? "",
+      name:
+        (typeof p.name === "string" && p.name) ||
+        (typeof p.command === "string" && p.command) ||
+        "",
+      cpu: typeof p.cpu === "number" ? p.cpu.toFixed(2) : p.cpu ?? "",
+      mem: typeof p.mem === "number" ? p.mem.toFixed(2) : p.mem ?? "",
+      user: (typeof p.user === "string" && p.user) || "",
+      state:
+        (typeof p.state === "string" && p.state) ||
+        (typeof p.status === "string" && p.status) ||
+        "",
+      action:
+        pid !== null
+          ? {
+              label: "Kill",
+              variant: "destructive",
+              action: {
+                name: "killProcess",
+                params: { pid },
+              },
+            }
+          : "",
+    };
+  });
+}
+
+function isProcessTable(columns: Array<unknown>): boolean {
+  let hits = 0;
+  for (const col of columns) {
+    if (!col || typeof col !== "object") continue;
+    const c = col as Record<string, unknown>;
+    const key = (c.accessor ?? c.header) as string | undefined;
+    if (!key) continue;
+    const lower = String(key).toLowerCase();
+    if (
+      lower.includes("pid") ||
+      lower.includes("process") ||
+      lower.includes("cpu") ||
+      lower.includes("mem") ||
+      lower.includes("memory") ||
+      lower.includes("user") ||
+      lower.includes("state")
+    ) {
+      hits += 1;
+    }
+  }
+  return hits >= 2;
+}
+
+function tableNeedsRows(
+  rows: Array<Record<string, unknown>>,
+  columns: Array<unknown>
+): boolean {
+  if (rows.length === 0) return true;
+
+  const accessors = columns
+    .map((col) =>
+      col && typeof col === "object"
+        ? (col as Record<string, unknown>).accessor
+        : null
+    )
+    .filter((v): v is string => typeof v === "string");
+
+  if (accessors.length === 0) return true;
+
+  return !rows.some((row) => {
+    if (!row || typeof row !== "object") return false;
+    for (const accessor of accessors) {
+      const value = row[accessor];
+      if (value === null || value === undefined) continue;
+      if (typeof value === "string" && value.trim() === "") continue;
+      return true;
+    }
+    return false;
+  });
 }
 
 /**

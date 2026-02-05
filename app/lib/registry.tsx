@@ -31,6 +31,24 @@ import { Progress } from "@/components/ui/progress";
 import { TrendingUpIcon, TrendingDownIcon, MinusIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDataBinding } from "@json-render/react";
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
+import {
+  Bar,
+  BarChart as RechartsBarChart,
+  Pie,
+  PieChart as RechartsPieChart,
+  Area,
+  AreaChart as RechartsAreaChart,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Cell,
+} from "recharts";
 
 function BoundInput({
   binding,
@@ -171,8 +189,30 @@ export const registry: ComponentRegistry = {
     );
   },
 
-  Table: ({ element }) => {
+  Table: ({ element, onAction }) => {
     const { columns, rows } = element.props;
+    const renderCell = (value: unknown) => {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const v = value as Record<string, unknown>;
+        const action = v.action as Record<string, unknown> | undefined;
+        if (action && typeof action.name === "string") {
+          const label = typeof v.label === "string" ? v.label : "Action";
+          const variant =
+            typeof v.variant === "string" ? v.variant : "outline";
+          return (
+            <Button
+              size="sm"
+              variant={variant as "default" | "destructive" | "outline" | "secondary" | "ghost" | "link"}
+              onClick={() => onAction?.(action as { name: string; params?: Record<string, unknown> })}
+            >
+              {label}
+            </Button>
+          );
+        }
+      }
+      return String(value ?? "");
+    };
+
     return (
       <Table>
         <TableHeader>
@@ -187,7 +227,7 @@ export const registry: ComponentRegistry = {
             <TableRow key={i}>
               {columns.map((col: { header: string; accessor: string }) => (
                 <TableCell key={col.accessor}>
-                  {String(row[col.accessor] ?? "")}
+                  {renderCell(row[col.accessor])}
                 </TableCell>
               ))}
             </TableRow>
@@ -222,6 +262,23 @@ export const registry: ComponentRegistry = {
     );
   },
 
+  Grid: ({ element, children }) => {
+    const cols = element.props.columns ?? 2;
+    return (
+      <div
+        className={cn(
+          "grid gap-4",
+          cols === 1 && "grid-cols-1",
+          cols === 2 && "grid-cols-2",
+          cols === 3 && "grid-cols-3",
+          cols === 4 && "grid-cols-4",
+        )}
+      >
+        {children}
+      </div>
+    );
+  },
+
   Stat: ({ element }) => {
     const { label, value, description, trend } = element.props;
     return (
@@ -242,6 +299,118 @@ export const registry: ComponentRegistry = {
         {description && (
           <p className="mt-1 text-xs text-muted-foreground">{description}</p>
         )}
+      </div>
+    );
+  },
+
+  BarChart: ({ element }) => {
+    const { title, data, color, layout } = element.props;
+    const isHorizontal = layout === "horizontal";
+    const chartConfig: ChartConfig = {
+      value: { label: "Value", color: color ?? "hsl(var(--chart-1))" },
+    };
+    return (
+      <div className="space-y-2">
+        {title && <p className="text-sm font-medium">{title}</p>}
+        <ChartContainer config={chartConfig} className="aspect-[2/1] w-full">
+          <RechartsBarChart
+            data={data}
+            layout={isHorizontal ? "vertical" : "horizontal"}
+            margin={{ top: 4, right: 4, bottom: 4, left: 4 }}
+          >
+            <CartesianGrid vertical={!isHorizontal} horizontal={isHorizontal} strokeDasharray="3 3" />
+            {isHorizontal ? (
+              <>
+                <XAxis type="number" hide />
+                <YAxis dataKey="name" type="category" width={80} tick={{ fontSize: 12 }} />
+              </>
+            ) : (
+              <>
+                <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                <YAxis hide />
+              </>
+            )}
+            <ChartTooltip content={<ChartTooltipContent />} />
+            <Bar dataKey="value" fill="var(--color-value)" radius={[4, 4, 0, 0]} />
+          </RechartsBarChart>
+        </ChartContainer>
+      </div>
+    );
+  },
+
+  PieChart: ({ element }) => {
+    const { title, data, colors: customColors } = element.props;
+    const DEFAULT_COLORS = [
+      "hsl(var(--chart-1))",
+      "hsl(var(--chart-2))",
+      "hsl(var(--chart-3))",
+      "hsl(var(--chart-4))",
+      "hsl(var(--chart-5))",
+    ];
+    const palette = customColors?.length ? customColors : DEFAULT_COLORS;
+    const chartConfig: ChartConfig = Object.fromEntries(
+      (data as { name: string; value: number }[]).map(
+        (d: { name: string; value: number }, i: number) => [
+          d.name,
+          { label: d.name, color: palette[i % palette.length] },
+        ]
+      )
+    );
+    return (
+      <div className="space-y-2">
+        {title && <p className="text-sm font-medium">{title}</p>}
+        <ChartContainer config={chartConfig} className="aspect-square w-full max-w-[280px] mx-auto">
+          <RechartsPieChart>
+            <ChartTooltip content={<ChartTooltipContent />} />
+            <Pie
+              data={data}
+              dataKey="value"
+              nameKey="name"
+              cx="50%"
+              cy="50%"
+              innerRadius="40%"
+              outerRadius="80%"
+              paddingAngle={2}
+            >
+              {(data as { name: string; value: number }[]).map(
+                (_: { name: string; value: number }, i: number) => (
+                  <Cell key={i} fill={palette[i % palette.length]} />
+                )
+              )}
+            </Pie>
+          </RechartsPieChart>
+        </ChartContainer>
+      </div>
+    );
+  },
+
+  AreaChart: ({ element }) => {
+    const { title, data, color } = element.props;
+    const chartConfig: ChartConfig = {
+      value: { label: "Value", color: color ?? "hsl(var(--chart-1))" },
+    };
+    return (
+      <div className="space-y-2">
+        {title && <p className="text-sm font-medium">{title}</p>}
+        <ChartContainer config={chartConfig} className="aspect-[2/1] w-full">
+          <RechartsAreaChart
+            data={data}
+            margin={{ top: 4, right: 4, bottom: 4, left: 4 }}
+          >
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+            <YAxis hide />
+            <ChartTooltip content={<ChartTooltipContent />} />
+            <Area
+              type="monotone"
+              dataKey="value"
+              fill="var(--color-value)"
+              fillOpacity={0.3}
+              stroke="var(--color-value)"
+              strokeWidth={2}
+            />
+          </RechartsAreaChart>
+        </ChartContainer>
       </div>
     );
   },

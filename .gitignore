@@ -12,3 +12,4 @@ app/routeTree.gen.ts
 .shadcn-all.txt
 .env
 .logs
+.codexmonitor

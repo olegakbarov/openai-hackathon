@@ -125,6 +125,43 @@ export const catalog = createCatalog({
       }),
       hasChildren: false,
     },
+    BarChart: {
+      description:
+        "A bar chart for comparing values across categories. Use for CPU per core, process CPU/MEM usage, disk usage per mount, network throughput per interface.",
+      props: z.object({
+        title: z.string().optional(),
+        data: z.array(
+          z.object({ name: z.string(), value: z.number() })
+        ),
+        color: z.string().optional(),
+        layout: z.enum(["vertical", "horizontal"]).optional(),
+      }),
+      hasChildren: false,
+    },
+    PieChart: {
+      description:
+        "A pie/donut chart for showing composition or breakdown. Use for memory used vs free, disk partition sizes, CPU user/system/idle split.",
+      props: z.object({
+        title: z.string().optional(),
+        data: z.array(
+          z.object({ name: z.string(), value: z.number() })
+        ),
+        colors: z.array(z.string()).optional(),
+      }),
+      hasChildren: false,
+    },
+    AreaChart: {
+      description:
+        "A filled area chart for showing distribution or magnitude across categories. Use for memory breakdown, swap usage, or any stacked comparison.",
+      props: z.object({
+        title: z.string().optional(),
+        data: z.array(
+          z.object({ name: z.string(), value: z.number() })
+        ),
+        color: z.string().optional(),
+      }),
+      hasChildren: false,
+    },
   },
   actions: {
     submit: {
@@ -142,6 +179,46 @@ export const catalog = createCatalog({
     refresh: {
       description: "Refresh the current data or view.",
       params: z.object({}),
+    },
+    killProcess: {
+      description: "Terminate a process by PID (current user only).",
+      params: z.object({
+        pid: z.number().int().positive(),
+        signal: z.enum(["SIGTERM", "SIGKILL", "SIGINT"]).optional(),
+      }),
+    },
+    openFolder: {
+      description: "Open a folder in the system file manager (workspace-relative path).",
+      params: z.object({
+        path: z.string(),
+      }),
+    },
+    openFile: {
+      description: "Open a file in the system default app (workspace-relative path).",
+      params: z.object({
+        path: z.string(),
+      }),
+    },
+    revealPath: {
+      description: "Reveal a file or folder in the system file manager (workspace-relative path).",
+      params: z.object({
+        path: z.string(),
+      }),
+    },
+    openUrl: {
+      description: "Open a URL in the default browser (http/https only).",
+      params: z.object({
+        url: z.string(),
+      }),
+    },
+    setAlertRule: {
+      description: "Create or update an alert rule for a system metric.",
+      params: z.object({
+        metric: z.string(),
+        comparator: z.string(),
+        threshold: z.number(),
+        label: z.string().optional(),
+      }),
     },
   },
 });
